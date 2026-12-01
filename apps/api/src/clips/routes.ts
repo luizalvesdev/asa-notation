@@ -79,11 +79,15 @@ export function clipRoutes({ sql, pages, settings, ai }: Deps): Route[] {
         const isCourse = body.kind === "course" || body.kind === "lessons";
         const target = parentId ?? (await defaultFolder(body.kind));
         const sourceUrl = isCourse ? normalizeSourceUrl(body.url) : null;
-        // Salvar o mesmo curso de novo não duplica: devolve a página que já existe naquele lugar.
+        // Salvar o mesmo curso de novo não duplica: devolve a página que já existe naquele lugar. Um curso (aulas)
+        // salvo sozinho, sem pasta escolhida, também acha a página que está em outro lugar (ex.: dentro da carreira).
         if (sourceUrl) {
+          const anywhere = body.kind === "lessons" && parentId === null;
           const same = await sql.query(
-            `select id, title, parent_id from pages where parent_id = $1 and deleted_at is null and kind = 'page' and props->>'sourceUrl' = $2 order by created_at limit 1`,
-            [target, sourceUrl],
+            `select id, title, parent_id from pages
+              where deleted_at is null and kind = 'page' and props->>'sourceUrl' = $2 and ($3 or parent_id = $1)
+              order by (parent_id = $1) desc, created_at limit 1`,
+            [target, sourceUrl, anywhere],
           );
           if (same[0]) return json(200, { existed: true, page: { id: same[0].id as string, title: same[0].title as string, parentId: same[0].parent_id as string } });
         }

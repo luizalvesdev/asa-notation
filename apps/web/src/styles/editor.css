@@ -927,4 +927,6 @@ body.block-sorting .dh {
 }
 .page-row.drop-before::before { top: -1px; }
 .page-row.drop-after::after { bottom: -1px; }
-.page-dragging > .page-row { opacity: 0.45; }
+.page-lifted { position: relative; z-index: 5; pointer-events: none; }
+.page-lifted > .page-row { background: var(--surface); box-shadow: var(--e2); border-radius: 6px; }
+body.tree-sorting, body.tree-sorting * { cursor: grabbing !important; user-select: none; }

@@ -46,6 +46,17 @@ describe("salvar recorte", () => {
     expect((ensured.body as { page: { id: string } }).page.id).toBe(careers[0]!.id);
   });
 
+  it("curso salvo sozinho acha a página que já está dentro da carreira, sem criar cópia", async () => {
+    const secret = await token();
+    const career = await viaToken(secret, "/clips", { url: "https://cursos.alura.com.br/dashboard/career/x", title: "Carreira X", markdown: "- [ ] Curso", kind: "course" });
+    const careerId = (career.body as { page: { id: string } }).page.id;
+    const url = "https://cursos.alura.com.br/course/pensamento";
+    const inCareer = await viaToken(secret, "/clips", { url, title: "Pensamento", markdown: "- [ ] Aula", kind: "lessons", parentId: careerId });
+    const alone = await viaToken(secret, "/clips", { url: `${url}?x=1`, title: "Pensamento", markdown: "- [ ] Aula", kind: "lessons" });
+    expect(alone.status).toBe(200);
+    expect(alone.body).toMatchObject({ existed: true, page: { id: (inCareer.body as { page: { id: string } }).page.id, parentId: careerId } });
+  });
+
   it("aulas de um curso (lessons) também caem em Minha Carreira > Alura, com o ícone de livro", async () => {
     const secret = await token();
     const res = await viaToken(secret, "/clips", { url: "https://cursos.alura.com.br/course/x", title: "Curso X", markdown: "## Seção\n\n- [ ] Aula 1", kind: "lessons" });

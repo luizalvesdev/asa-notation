@@ -31,6 +31,19 @@ export interface PagesApi {
   restore: (id: string) => Promise<void>;
 }
 
+/** Põe a página no lugar pedido só na lista local: nova mãe e logo antes/depois da âncora (sem âncora, no fim). */
+export function placeLocally(nodes: TreeNode[], id: string, target: MoveTarget): TreeNode[] {
+  const node = nodes.find((n) => n.id === id);
+  if (!node) return nodes;
+  const rest = nodes.filter((n) => n.id !== id);
+  const moved = { ...node, parentId: target.parentId };
+  const anchor = target.before ?? target.after;
+  const at = anchor ? rest.findIndex((n) => n.id === anchor) : -1;
+  if (at < 0) return [...rest, moved];
+  const index = target.before ? at : at + 1;
+  return [...rest.slice(0, index), moved, ...rest.slice(index)];
+}
+
 export function usePages(): PagesApi {
   const [nodes, setNodes] = useState<TreeNode[]>([]);
   const [status, setStatus] = useState<TreeStatus>("carregando");
@@ -116,10 +129,20 @@ export function usePages(): PagesApi {
   );
 
   const move = useCallback(async (id: string, target: MoveTarget) => {
-    const page = await pagesApi.move(id, target);
-    const moved = toTreeNode(page);
-    // A árvore é montada na ordem da lista: reordena pela posição, como a API entrega.
-    setNodes((current) => current.map((n) => (n.id === id ? moved : n)).sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)));
+    // Na hora: a página já aparece no lugar novo (a árvore segue a ordem da lista). Depois vale a posição do servidor.
+    let before: TreeNode[] = [];
+    setNodes((current) => {
+      before = current;
+      return placeLocally(current, id, target);
+    });
+    try {
+      const page = await pagesApi.move(id, target);
+      const moved = toTreeNode(page);
+      setNodes((current) => current.map((n) => (n.id === id ? moved : n)).sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)));
+    } catch (err) {
+      setNodes(before);
+      throw err;
+    }
   }, []);
 
   const restore = useCallback(async (id: string) => {

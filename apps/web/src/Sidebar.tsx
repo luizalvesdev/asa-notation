@@ -1,12 +1,12 @@
 import { Icon, isIconName } from "./icons";
 import { NAV_FOOTER, NAV_HERMES, NAV_MAIN, goKey, navParent, routeHash, type NavItem, type Route, type RouteId } from "./nav";
 import { NewMenu } from "./NewMenu";
-import { PageTree, TreeDndContext, type DropZone, type TreeDnd } from "./PageTree";
+import { PageTree, TreeDndContext, type TreeDnd } from "./PageTree";
 import type { MoveTarget } from "./api";
 import { displayTitle, type CustomSection, type TreeItem } from "./pages-tree";
 import type { LocalItem } from "./context-menu";
 import { useContextItems } from "./use-context-items";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { TreeNode } from "./pages-types";
 import { pageHash } from "./nav";
 
@@ -129,34 +129,19 @@ function SidebarSection({ id, title, closed, onToggle, actions, menu, children, 
 
 export function Sidebar({ route, tree, careerTree, onCreateCareerPage, customSections, onRenameSection, onDeleteSection, closedSections, onToggleSection, treeStatus, expanded, onToggleExpanded, onCreatePage, onCreateFrom, onRetryTree, onOpenSearch, collapsed, onToggleCollapsed, onNavigate, inDrawer, badges, favorites, onMovePage }: SidebarProps) {
   const currentPageId = route.kind === "pagina" ? route.pageId : null;
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; zone: DropZone } | null>(null);
   const dnd = useMemo<TreeDnd | null>(
     () =>
       onMovePage
         ? {
-            dragging,
-            over,
-            start: (id) => setDragging(id),
-            hover: (id, zone) => setOver(zone ? { id, zone } : (cur) => (cur?.id === id ? null : cur)),
-            drop: (target, zone) => {
-              const id = dragging;
-              setDragging(null);
-              setOver(null);
-              if (!id || id === target.id) return;
-              // Dentro: vira a última filha e a mãe abre. Antes/depois: irmã do alvo, na mesma mãe.
-              if (zone === "inside") {
-                onMovePage(id, { parentId: target.id });
-                if (!expanded.has(target.id)) onToggleExpanded(target.id);
-              } else onMovePage(id, { parentId: target.parentId, [zone]: target.id });
-            },
-            end: () => {
-              setDragging(null);
-              setOver(null);
+            move: (id, target) => {
+              onMovePage(id, target);
+              // Caiu dentro de outra página: ela abre para mostrar onde foi parar.
+              const into = target.before === undefined && target.after === undefined ? target.parentId : null;
+              if (into && !expanded.has(into)) onToggleExpanded(into);
             },
           }
         : null,
-    [onMovePage, dragging, over, expanded, onToggleExpanded],
+    [onMovePage, expanded, onToggleExpanded],
   );
   const mini = collapsed && !inDrawer;
   return (
