@@ -27,6 +27,11 @@ export function setLessonChecked(editor: TiptapEditor, ref: string, checked: boo
   return true;
 }
 
+/** Texto da IA com **negrito** (o único Markdown que ela costuma usar aqui). */
+function withBold(text: string) {
+  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) => (/^\*\*[^*\n]+\*\*$/.test(part) ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
+}
+
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const code = (err.body as { error?: string } | null)?.error;
@@ -149,7 +154,7 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
                     border: "1px solid var(--border)",
                   }}
                 >
-                  {t.text}
+                  {t.role === "assistant" ? withBold(t.text) : t.text}
                 </div>
               ))}
               {busy && <span style={small}>{turns.length === 0 ? "Lendo a aula…" : "Avaliando…"}</span>}
