@@ -44,6 +44,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+export interface MoveTarget {
+  parentId: string | null;
+  before?: string;
+  after?: string;
+}
+
 export const pagesApi = {
   tree: () => request<{ pages: TreeNode[] }>("GET", "/pages/tree").then((r) => r.pages),
   /** Página raiz da seção Minha Carreira (criada na primeira vez). */
@@ -56,6 +62,8 @@ export const pagesApi = {
   update: (id: string, patch: PagePatch, baseRev?: number) =>
     request<{ page: Page }>("PATCH", `/pages/${id}`, baseRev === undefined ? patch : { ...patch, baseRev }).then((r) => r.page),
   remove: (id: string) => request<{ deleted: number }>("DELETE", `/pages/${id}`),
+  /** Muda a página de lugar: dentro de `parentId`, antes ou depois de uma irmã (sem âncora, vai para o fim). */
+  move: (id: string, target: MoveTarget) => request<{ page: Page }>("POST", `/pages/${id}/move`, target).then((r) => r.page),
   restore: (id: string) => request<{ page: Page }>("POST", `/pages/${id}/restore`).then((r) => r.page),
   trash: () => request<{ items: TrashItem[] }>("GET", "/pages/trash").then((r) => r.items),
   rows: (databaseId: string) => request<{ rows: import("./db-types").Row[] }>("GET", `/databases/${databaseId}/rows`).then((r) => r.rows),

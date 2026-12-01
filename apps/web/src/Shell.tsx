@@ -1,7 +1,7 @@
 import { notifyDataChanged } from "./data-events";
 import { DEMO, resetDemo } from "./demo-flag";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, capturesApi, pagesApi, studyApi } from "./api";
+import { ApiError, capturesApi, pagesApi, studyApi, type MoveTarget } from "./api";
 import { BottomNav } from "./BottomNav";
 import { ContextMenu, type OpenMenu } from "./ContextMenu";
 import { keepsNativeMenu, localItemsAt, type ContextTarget, type MenuAction } from "./context-menu";
@@ -482,6 +482,10 @@ export function Shell({ dark, route, preference, onPreference, onToggleTheme, on
     onDeleteSection: (id: string) => void deletePage({ id }),
     onCreateFrom: (extra: CreateExtra & { title?: string }) => void createPage(null, extra.title, extra),
     onRetryTree: pages.reload,
+    onMovePage: (id: string, target: MoveTarget) =>
+      void pages.move(id, target).catch((err) =>
+        setToast({ text: err instanceof ApiError && err.status === 409 ? "Uma página não pode ir para dentro dela mesma." : "Não foi possível mover a página." }),
+      ),
     onOpenSearch: () => setSearchOpen(true),
     badges: { notificacoes: unread },
     favorites,

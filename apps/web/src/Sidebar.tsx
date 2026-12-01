@@ -1,11 +1,12 @@
 import { Icon, isIconName } from "./icons";
 import { NAV_FOOTER, NAV_HERMES, NAV_MAIN, goKey, navParent, routeHash, type NavItem, type Route, type RouteId } from "./nav";
 import { NewMenu } from "./NewMenu";
-import { PageTree } from "./PageTree";
+import { PageTree, TreeDndContext, type DropZone, type TreeDnd } from "./PageTree";
+import type { MoveTarget } from "./api";
 import { displayTitle, type CustomSection, type TreeItem } from "./pages-tree";
 import type { LocalItem } from "./context-menu";
 import { useContextItems } from "./use-context-items";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { TreeNode } from "./pages-types";
 import { pageHash } from "./nav";
 
@@ -26,6 +27,8 @@ interface SidebarProps {
   expanded: ReadonlySet<string>;
   onToggleExpanded: (id: string) => void;
   onCreatePage: (parentId: string | null) => void;
+  /** Arrastar e soltar na árvore: muda a página de mãe ou de posição. */
+  onMovePage?: (id: string, target: MoveTarget) => void;
   /** Cria uma página na raiz já com título, modelo ou como database. */
   onCreateFrom: (extra: { title?: string; body?: unknown; icon?: string; kind?: "page" | "database" | "canvas" }) => void;
   onRetryTree: () => void;
@@ -124,10 +127,40 @@ function SidebarSection({ id, title, closed, onToggle, actions, menu, children, 
   );
 }
 
-export function Sidebar({ route, tree, careerTree, onCreateCareerPage, customSections, onRenameSection, onDeleteSection, closedSections, onToggleSection, treeStatus, expanded, onToggleExpanded, onCreatePage, onCreateFrom, onRetryTree, onOpenSearch, collapsed, onToggleCollapsed, onNavigate, inDrawer, badges, favorites }: SidebarProps) {
+export function Sidebar({ route, tree, careerTree, onCreateCareerPage, customSections, onRenameSection, onDeleteSection, closedSections, onToggleSection, treeStatus, expanded, onToggleExpanded, onCreatePage, onCreateFrom, onRetryTree, onOpenSearch, collapsed, onToggleCollapsed, onNavigate, inDrawer, badges, favorites, onMovePage }: SidebarProps) {
   const currentPageId = route.kind === "pagina" ? route.pageId : null;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; zone: DropZone } | null>(null);
+  const dnd = useMemo<TreeDnd | null>(
+    () =>
+      onMovePage
+        ? {
+            dragging,
+            over,
+            start: (id) => setDragging(id),
+            hover: (id, zone) => setOver(zone ? { id, zone } : (cur) => (cur?.id === id ? null : cur)),
+            drop: (target, zone) => {
+              const id = dragging;
+              setDragging(null);
+              setOver(null);
+              if (!id || id === target.id) return;
+              // Dentro: vira a última filha e a mãe abre. Antes/depois: irmã do alvo, na mesma mãe.
+              if (zone === "inside") {
+                onMovePage(id, { parentId: target.id });
+                if (!expanded.has(target.id)) onToggleExpanded(target.id);
+              } else onMovePage(id, { parentId: target.parentId, [zone]: target.id });
+            },
+            end: () => {
+              setDragging(null);
+              setOver(null);
+            },
+          }
+        : null,
+    [onMovePage, dragging, over, expanded, onToggleExpanded],
+  );
   const mini = collapsed && !inDrawer;
   return (
+    <TreeDndContext.Provider value={dnd}>
     <nav className={`side${collapsed && !inDrawer ? " min" : ""}`} aria-label="Navegação principal">
       <div className="row" style={{ height: 48, padding: "0 8px 0 12px", flex: "none", borderBottom: "1px solid var(--border)" }}>
         <span className="av u" style={{ width: 24, height: 24 }}>
@@ -242,5 +275,6 @@ export function Sidebar({ route, tree, careerTree, onCreateCareerPage, customSec
         ))}
       </div>
     </nav>
+    </TreeDndContext.Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { pagesApi } from "./api";
+import { pagesApi, type MoveTarget } from "./api";
 import { subtreeIds } from "./pages-tree";
 import { toTreeNode, type Page, type TreeNode } from "./pages-types";
 
@@ -25,6 +25,8 @@ export interface PagesApi {
   applySaved: (page: Page) => void;
   /** Move a subárvore para a lixeira e a tira da árvore. Devolve quantas páginas foram. */
   remove: (id: string) => Promise<number>;
+  /** Muda a página de lugar (outra mãe ou outra posição entre as irmãs) e reordena a árvore. */
+  move: (id: string, target: MoveTarget) => Promise<void>;
   /** Desfaz a exclusão e recarrega a árvore. */
   restore: (id: string) => Promise<void>;
 }
@@ -113,11 +115,18 @@ export function usePages(): PagesApi {
     [],
   );
 
+  const move = useCallback(async (id: string, target: MoveTarget) => {
+    const page = await pagesApi.move(id, target);
+    const moved = toTreeNode(page);
+    // A árvore é montada na ordem da lista: reordena pela posição, como a API entrega.
+    setNodes((current) => current.map((n) => (n.id === id ? moved : n)).sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)));
+  }, []);
+
   const restore = useCallback(async (id: string) => {
     await pagesApi.restore(id);
     setStatus("carregando");
     setVersion((v) => v + 1);
   }, []);
 
-  return { nodes, status, reload, ensureCareer, createSection, create, applySaved, remove, restore };
+  return { nodes, status, reload, ensureCareer, createSection, create, applySaved, remove, move, restore };
 }
