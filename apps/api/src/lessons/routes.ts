@@ -2,19 +2,20 @@ import { ProviderError } from "../ai/anthropic.js";
 import type { AiProvider } from "../ai/provider.js";
 import type { PgPageStore } from "../pages/store.js";
 import { badRequest, isRecord, isUuid, json, notFound, type Route } from "../routing.js";
-import { lessonNote, tagLessons } from "./doc.js";
+import { lessonNote, markDone, tagLessons } from "./doc.js";
 import { InvalidHistory, quizStep, validHistory } from "./quiz.js";
 import type { LessonInput, PgLessonStore } from "./store.js";
 
 /**
  * Aulas de um curso: a extensão manda o conteúdo (transcrição) de cada aula e o servidor liga cada uma ao seu
- * checkbox na página do curso. Marcar um checkbox ligado abre um quiz curto antes de valer como feita.
+ * checkbox na página do curso, e marca as aulas que a plataforma dá como feitas (só marca, nunca desmarca). Marcar um checkbox ligado abre um quiz curto antes de valer como feita.
  */
 
 const MAX_LESSONS = 300;
 const MAX_CONTENT = 60_000;
 const MAX_REF = 100;
 const MAX_TITLE = 500;
+const MAX_PROGRESS = 1000;
 
 interface Deps {
   lessons: PgLessonStore;
@@ -38,6 +39,18 @@ function parseLessons(raw: unknown): LessonInput[] | null {
   return out;
 }
 
+/** Todas as aulas do curso, em ordem, com o "feita" da plataforma. Ausente = não mexe no marcado. */
+function parseProgress(raw: unknown): { title: string; done: boolean }[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_PROGRESS) return null;
+  const out: { title: string; done: boolean }[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.title !== "string" || item.title.length > MAX_TITLE || typeof item.done !== "boolean") return null;
+    out.push({ title: item.title, done: item.done });
+  }
+  return out;
+}
+
 export function lessonRoutes({ lessons, pages, ai }: Deps): Route[] {
   return [
     {
@@ -49,19 +62,24 @@ export function lessonRoutes({ lessons, pages, ai }: Deps): Route[] {
         if (!isUuid(body.pageId)) return badRequest("invalid_page");
         const items = parseLessons(body.lessons);
         if (!items) return badRequest("invalid_lessons");
+        const progress = parseProgress(body.progress);
+        if (!progress) return badRequest("invalid_progress");
         // Liga as aulas aos checkboxes. Se alguém salvou a página no meio, lê de novo e tenta outra vez.
         for (let attempt = 0; attempt < 3; attempt++) {
           const page = await pages.get(body.pageId);
           if (!page) return notFound();
           if (page.kind !== "page") return badRequest("invalid_page");
-          const { doc, changed } = tagLessons(page.body, items);
+          const tagged = tagLessons(page.body, items);
+          const marked = markDone(tagged.doc, progress);
+          const doc = marked.doc;
+          const changed = tagged.changed + marked.changed;
           if (changed > 0) {
             const result = await pages.update(page.id, { body: doc }, page.rev);
             if (result.kind === "conflict") continue;
             if (result.kind === "not_found") return notFound();
           }
           await lessons.upsert(page.id, items);
-          return json(200, { saved: items.length, tagged: changed });
+          return json(200, { saved: items.length, tagged: tagged.changed, checked: marked.changed });
         }
         return json(409, { error: "conflict" });
       },

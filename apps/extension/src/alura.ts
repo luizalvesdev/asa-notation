@@ -27,7 +27,7 @@ export interface LessonContent {
 }
 
 export type CourseResult =
-  | { ok: true; title: string; markdown: string; lessons: number; contents: LessonContent[] }
+  | { ok: true; title: string; markdown: string; lessons: number; contents: LessonContent[]; progress: { title: string; done: boolean }[] }
   | { ok: false; reason: string };
 
 /** Exercícios já são uma checagem da própria Alura: não ganham quiz. */
@@ -119,7 +119,9 @@ export async function fetchCourse(url: string, get: Get): Promise<CourseResult> 
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
     const order = new Map(tasks.map((t, i) => [lessonRef(t.id), i]));
     contents.sort((a, b) => order.get(a.ref)! - order.get(b.ref)!);
-    return { ok: true, title: clean(course.name ?? ""), markdown, lessons, contents };
+    // Todas as aulas em ordem, com o "feita" da Alura: o Asa marca no curso já salvo as que faltavam.
+    const progressList = sections.flatMap((s) => s.tasks).filter((t) => clean(t.title)).map((t) => ({ title: clean(t.title), done: t.done === true }));
+    return { ok: true, title: clean(course.name ?? ""), markdown, lessons, contents, progress: progressList };
   } catch (err) {
     if (err instanceof CourseError) return { ok: false, reason: err.reason };
     return { ok: false, reason: "network" };

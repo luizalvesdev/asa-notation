@@ -76,6 +76,7 @@ async function saveAllCourses(api: Api, page: Extracted) {
     let skipped = 0;
     let lessons = 0;
     let quizzes = 0;
+    let checkedNow = 0;
     // Cursos cuja página não traz a lista de aulas (ou deu erro só nela): ficam de fora, e o resto segue.
     const without: string[] = [];
     let networkFails = 0;
@@ -99,7 +100,12 @@ async function saveAllCourses(api: Api, page: Extracted) {
       try {
         saved = await api.clip({ url: course.href, title: got.title || course.title, markdown: got.markdown, kind: "lessons", parentId: index.id });
         // Texto das aulas para o quiz; num curso que já existia, liga os checkboxes que ainda não tinham aula.
-        if (got.contents.length > 0) quizzes += await api.lessons(saved.id, got.contents);
+        // e marca as aulas que a Alura dá como feitas e ainda estavam abertas no Asa.
+        if (got.contents.length > 0 || got.progress.some((p) => p.done)) {
+          const sent = await api.lessons(saved.id, got.contents, got.progress);
+          quizzes += sent.saved;
+          checkedNow += sent.checked;
+        }
       } catch (err) {
         // Problema com o token ou com o Asa fora do ar vale para todos: para. Erro só deste curso: pula.
         if (!(err instanceof ApiError) || err.status === 401 || err.status === 403 || err.code === "offline") throw err;
@@ -115,7 +121,7 @@ async function saveAllCourses(api: Api, page: Extracted) {
       await sleep(350);
     }
     const missing = without.length > 0 ? `\n\nFicaram sem as aulas (continuam na página da carreira):\n${without.join("\n")}` : "";
-    status(`Pronto: ${created} ${created === 1 ? "curso criado" : "cursos criados"} (${lessons} aulas)${skipped > 0 ? `, ${skipped} já existiam` : ""}; ${quizzes} ${quizzes === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz.${missing}`, without.length > 0 ? "" : "ok");
+    status(`Pronto: ${created} ${created === 1 ? "curso criado" : "cursos criados"} (${lessons} aulas)${skipped > 0 ? `, ${skipped} já existiam` : ""}; ${quizzes} ${quizzes === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz${checkedNow > 0 ? `; ${checkedNow} ${checkedNow === 1 ? "aula marcada" : "aulas marcadas"} como feita${checkedNow === 1 ? "" : "s"} na Alura` : ""}.${missing}`, without.length > 0 ? "" : "ok");
     const open = $<HTMLAnchorElement>("open");
     open.href = api.pageLink(index.id);
     open.hidden = false;
@@ -245,9 +251,10 @@ async function main() {
       const course = page.kind === "lessons" ? await fetchCourseInTab(page.url) : null;
       const markdown = course?.ok ? course.markdown : page.markdown;
       const saved = await api.clip({ url: page.url, title: $<HTMLInputElement>("title").value.trim() || page.title, markdown, kind: page.kind, parentId: folder });
-      const quizzes = course?.ok && course.contents.length > 0 ? await api.lessons(saved.id, course.contents) : 0;
+      const sent = course?.ok && (course.contents.length > 0 || course.progress.some((p) => p.done)) ? await api.lessons(saved.id, course.contents, course.progress) : { saved: 0, checked: 0 };
       if (page.kind !== "course" && page.kind !== "lessons") await ext().storage.local.set({ [LAST_FOLDER]: folder ?? "" });
-      status(quizzes > 0 ? `Salvo no Asa; ${quizzes} ${quizzes === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz.` : "Salvo no Asa.", "ok");
+      const extra = [sent.saved > 0 ? `${sent.saved} ${sent.saved === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz` : "", sent.checked > 0 ? `${sent.checked} marcada${sent.checked === 1 ? "" : "s"} como feita${sent.checked === 1 ? "" : "s"} na Alura` : ""].filter(Boolean).join("; ");
+      status(extra ? `Salvo no Asa; ${extra}.` : "Salvo no Asa.", "ok");
       const open = $<HTMLAnchorElement>("open");
       open.href = api.pageLink(saved.id);
       open.hidden = false;

@@ -46,6 +46,11 @@ describe("curso da Alura pela API", () => {
     expect(got.title).toBe("Kafka");
     expect(got.contents.map((c) => [c.ref, c.title, c.kind])).toEqual([["alura:1", "Apresentação", "VIDEO"]]);
     expect(asked).not.toContain("/classpage/api/v1/course/7/task/3");
+    expect(got.progress).toEqual([
+      { title: "Apresentação", done: true },
+      { title: "Para saber mais", done: true },
+      { title: "Faça como eu fiz", done: false },
+    ]);
   });
 
   it("sessão caída vira login", async () => {

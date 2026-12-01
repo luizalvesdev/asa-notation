@@ -33,7 +33,7 @@ w.__asaFetchCourse = async (url: string) => {
     if (!res.ok) return { ok: false, reason: `http_${res.status}` };
     const doc = new DOMParser().parseFromString(await res.text(), "text/html");
     const parsed = parseCoursePage(doc);
-    return parsed.ok ? { ...parsed, contents: [] } : parsed;
+    return parsed.ok ? { ...parsed, contents: [], progress: [] } : parsed;
   } catch {
     return { ok: false, reason: "network" };
   }

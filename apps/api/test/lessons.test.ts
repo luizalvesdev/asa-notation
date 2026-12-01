@@ -72,7 +72,7 @@ describe("POST /lessons", () => {
       body: { pageId: id, lessons: [{ ref: "alura:1", title: "Apresentação", kind: "VIDEO", content: "Olá" }, { ref: "alura:2", title: "Producer", kind: "VIDEO", content: "O producer manda mensagens." }] },
     });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ saved: 2, tagged: 2 });
+    expect(res.body).toEqual({ saved: 2, tagged: 2, checked: 0 });
     const list = await items(id);
     expect(list.map((i) => [i.title, i.attrs.checked, i.attrs.lesson])).toEqual([
       ["Apresentação", true, "alura:1"],
@@ -80,7 +80,35 @@ describe("POST /lessons", () => {
     ]);
     // Mandar de novo só atualiza o conteúdo.
     const again = await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "alura:2", title: "Producer", kind: "VIDEO", content: "Novo" }] } });
-    expect(again.body).toEqual({ saved: 1, tagged: 0 });
+    expect(again.body).toEqual({ saved: 1, tagged: 0, checked: 0 });
+  });
+
+  it("marca as aulas feitas na plataforma, na posição certa entre títulos repetidos, e nunca desmarca", async () => {
+    const id = await coursePage("## A\n\n- [x] Apresentação\n- [ ] Para saber mais\n\n## B\n\n- [ ] Producer\n- [ ] Para saber mais\n- [ ] Consumer");
+    const res = await app.call("POST", "/lessons", {
+      cookies,
+      body: {
+        pageId: id,
+        lessons: [],
+        progress: [
+          { title: "Apresentação", done: false },
+          { title: "Para saber mais", done: false },
+          { title: "Producer", done: true },
+          { title: "Para saber mais", done: true },
+          { title: "Consumer", done: false },
+        ],
+      },
+    });
+    expect(res.body).toEqual({ saved: 0, tagged: 0, checked: 2 });
+    expect((await items(id)).map((i) => [i.title, i.attrs.checked])).toEqual([
+      ["Apresentação", true],
+      ["Para saber mais", false],
+      ["Producer", true],
+      ["Para saber mais", true],
+      ["Consumer", false],
+    ]);
+    const bad = await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [], progress: [{ title: "A", done: "sim" }] } });
+    expect(bad.status).toBe(400);
   });
 
   it("recusa lista inválida e página que não existe", async () => {

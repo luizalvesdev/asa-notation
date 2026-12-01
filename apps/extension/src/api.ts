@@ -66,11 +66,19 @@ export function createApi(config: Config, fetchImpl: typeof fetch = fetch) {
     tree: () => call<{ pages: TreePage[] }>("GET", "/pages/tree").then((r) => r.pages),
     clip: (input: { url: string; title: string; markdown: string; kind: string; parentId: string | null }) =>
       call<{ page: { id: string; title: string; parentId: string }; existed?: boolean }>("POST", "/clips", input).then((r) => ({ ...r.page, existed: r.existed === true })),
-    /** Conteúdo das aulas de um curso, em lotes (o corpo da requisição tem limite). Devolve quantas foram salvas. */
-    lessons: async (pageId: string, lessons: { ref: string; title: string; kind: string; content: string }[]) => {
+    /**
+     * Conteúdo das aulas de um curso, em lotes (o corpo da requisição tem limite), e o "feita" de cada aula
+     * (vai no primeiro lote). Devolve quantas aulas ganharam texto e quantas foram marcadas agora.
+     */
+    lessons: async (pageId: string, lessons: { ref: string; title: string; kind: string; content: string }[], progress: { title: string; done: boolean }[]) => {
       let saved = 0;
-      for (let i = 0; i < lessons.length; i += 25) saved += (await call<{ saved: number }>("POST", "/lessons", { pageId, lessons: lessons.slice(i, i + 25) })).saved;
-      return saved;
+      let checked = 0;
+      for (let i = 0; i === 0 || i < lessons.length; i += 25) {
+        const res = await call<{ saved: number; checked: number }>("POST", "/lessons", { pageId, lessons: lessons.slice(i, i + 25), ...(i === 0 ? { progress } : {}) });
+        saved += res.saved;
+        checked += res.checked;
+      }
+      return { saved, checked };
     },
     dates: (input: { url: string; title: string; text: string }) => call<{ today: string; events: DateEvent[] }>("POST", "/clips/dates", input),
     createTask: (input: { title: string; date: string; time: string | null }) => call<{ task: { id: string } }>("POST", "/tasks", input),
