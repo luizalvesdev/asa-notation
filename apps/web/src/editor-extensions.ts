@@ -10,7 +10,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { lowlight } from "./code-highlight";
 import { Callout, Column, Columns, Embed, Mermaid, Ui } from "./editor-nodes";
 
-/** Item de tarefa com anotação: o texto fica no atributo `note` (vazio = sem nota). */
+/** Item de tarefa com anotação (atributo `note`, vazio = sem nota) e, nas aulas de curso, o `lesson`. */
 const NoteTaskItem = TaskItem.extend({
   addAttributes() {
     return {
@@ -19,6 +19,12 @@ const NoteTaskItem = TaskItem.extend({
         default: "",
         parseHTML: (el: HTMLElement) => el.getAttribute("data-note") ?? "",
         renderHTML: (attrs: Record<string, unknown>) => (typeof attrs.note === "string" && attrs.note !== "" ? { "data-note": attrs.note } : {}),
+      },
+      // Aula de curso com texto guardado no servidor (ex.: "alura:204278"): marcar abre o quiz da aula.
+      lesson: {
+        default: "",
+        parseHTML: (el: HTMLElement) => el.getAttribute("data-lesson") ?? "",
+        renderHTML: (attrs: Record<string, unknown>) => (typeof attrs.lesson === "string" && attrs.lesson !== "" ? { "data-lesson": attrs.lesson } : {}),
       },
     };
   },

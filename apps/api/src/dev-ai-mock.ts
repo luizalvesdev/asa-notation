@@ -18,6 +18,20 @@ export const mockProvider: FetchLike = async (_url, init) => {
     ];
     return reply([{ type: "tool_use", id: "mock1", name: "save_cards", input: { cards } }], "tool_use");
   }
+  if (tools.includes("finish_quiz")) {
+    // Quiz da aula: uma pergunta; a resposta com mais de 10 letras passa.
+    const answers = body.messages.filter((m) => m.role === "user").length - 1;
+    if (answers === 0) return reply([{ type: "text", text: "Pergunta 1: com suas palavras, qual o problema que esta aula resolve?" }]);
+    const said = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? last.content.map((b: { text?: string }) => b.text ?? "").join("") : "";
+    const ok = said.trim().length > 10;
+    return reply(
+      [
+        { type: "text", text: ok ? "✅ Isso mesmo." : "❌ Faltou explicar o problema." },
+        { type: "tool_use", id: "mock1", name: "finish_quiz", input: { passed: ok, summary: ok ? "Entendeu a ideia central." : "Rever o começo da aula." } },
+      ],
+      "tool_use",
+    );
+  }
   if (tools.includes("save_events")) {
     const in3 = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     const in10 = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);

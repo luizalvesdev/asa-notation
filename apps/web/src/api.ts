@@ -180,6 +180,17 @@ export const routineApi = {
   apply: (weekStart: string) => request<{ created: number; date: string }>("POST", "/routine/review/apply", { weekStart }),
 };
 
+export interface QuizTurn {
+  role: "assistant" | "user";
+  text: string;
+}
+
+export const lessonsApi = {
+  /** Um passo do quiz da aula: manda a conversa até aqui e recebe a fala seguinte (e o resultado, no fim). */
+  quiz: (pageId: string, ref: string, messages: QuizTurn[]) =>
+    request<{ reply: string; done: { passed: boolean; summary: string } | null }>("POST", "/lessons/quiz", { pageId, ref, messages }),
+};
+
 export const aiApi = {
   status: () => request<{ provider: "anthropic" | "bedrock"; configured: boolean; last4: string | null; model: string; autoApply: boolean }>("GET", "/ai/status"),
   setKey: (key: string) => request<{ configured: boolean; last4: string }>("PUT", "/ai/key", { key }),

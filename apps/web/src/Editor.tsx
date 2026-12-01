@@ -6,6 +6,7 @@ import { quietly, startBlockSort } from "./block-sort";
 import { contentExtensions } from "./editor-extensions";
 import { TaskNotes, type NoteHover } from "./task-notes";
 import { NoteHoverCard, NoteModal } from "./TaskNoteUi";
+import { LessonQuiz, type QuizTarget } from "./LessonQuiz";
 import { FormatMenu } from "./FormatMenu";
 import { uiOf } from "./editor-nodes";
 import { PageMention, WikiLink } from "./page-link";
@@ -35,6 +36,8 @@ export function Editor({ initial, onChange, focusSignal, pages, selfId, onReady 
   const [noteHover, setNoteHover] = useState<NoteHover | null>(null);
   const [noteEdit, setNoteEdit] = useState<number | null>(null);
   const noteTimer = useRef(0);
+  // Quiz da aula: marcar o checkbox de uma aula com transcrição abre o quiz em vez de marcar na hora.
+  const [quiz, setQuiz] = useState<QuizTarget | null>(null);
   // O mouse está em cima do cartão: ele não fecha enquanto isso for verdade.
   const overCard = useRef(false);
   const hoverNote = useRef((info: NoteHover | null) => {
@@ -120,6 +123,25 @@ export function Editor({ initial, onChange, focusSignal, pages, selfId, onReady 
       area.removeEventListener("mouseleave", clear);
       area.removeEventListener("mousemove", onMove);
     };
+  }, [editor]);
+
+  // Clique (ou espaço) no checkbox de uma aula ainda não feita: segura a marcação e abre o quiz. Desmarcar é livre.
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const onClick = (e: Event) => {
+      const box = e.target as HTMLElement;
+      if (!(box instanceof HTMLInputElement) || box.type !== "checkbox") return;
+      const item = box.closest<HTMLElement>("li[data-checked]");
+      const ref = item?.getAttribute("data-lesson");
+      if (!item || !ref || item.getAttribute("data-checked") === "true" || !editor.isEditable) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const title = item.querySelector(":scope > div > p")?.textContent?.trim() ?? "";
+      setQuiz({ ref, title });
+    };
+    dom.addEventListener("click", onClick, true);
+    return () => dom.removeEventListener("click", onClick, true);
   }, [editor]);
 
   /** Alça: blocos do nível de cima viram lista reordenável (com animação); os de dentro usam o arrastar nativo. */
@@ -210,6 +232,7 @@ export function Editor({ initial, onChange, focusSignal, pages, selfId, onReady 
         }}
       />
       {editor && <NoteModal editor={editor} pos={noteEdit} onClose={() => setNoteEdit(null)} />}
+      {editor && <LessonQuiz editor={editor} pageId={selfId} target={quiz} onClose={() => setQuiz(null)} />}
       {askingEmbed && editor && (
         <UrlDialog
           title="Inserir link com cartão"

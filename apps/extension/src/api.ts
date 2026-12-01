@@ -66,6 +66,12 @@ export function createApi(config: Config, fetchImpl: typeof fetch = fetch) {
     tree: () => call<{ pages: TreePage[] }>("GET", "/pages/tree").then((r) => r.pages),
     clip: (input: { url: string; title: string; markdown: string; kind: string; parentId: string | null }) =>
       call<{ page: { id: string; title: string; parentId: string }; existed?: boolean }>("POST", "/clips", input).then((r) => ({ ...r.page, existed: r.existed === true })),
+    /** Conteúdo das aulas de um curso, em lotes (o corpo da requisição tem limite). Devolve quantas foram salvas. */
+    lessons: async (pageId: string, lessons: { ref: string; title: string; kind: string; content: string }[]) => {
+      let saved = 0;
+      for (let i = 0; i < lessons.length; i += 25) saved += (await call<{ saved: number }>("POST", "/lessons", { pageId, lessons: lessons.slice(i, i + 25) })).saved;
+      return saved;
+    },
     dates: (input: { url: string; title: string; text: string }) => call<{ today: string; events: DateEvent[] }>("POST", "/clips/dates", input),
     createTask: (input: { title: string; date: string; time: string | null }) => call<{ task: { id: string } }>("POST", "/tasks", input),
     pageLink: (id: string) => `${config.server}/#/p/${id}`,

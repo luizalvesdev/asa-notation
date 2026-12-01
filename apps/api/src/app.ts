@@ -1,5 +1,7 @@
 import { captureRoutes } from "./captures/routes.js";
 import { clipRoutes } from "./clips/routes.js";
+import { lessonRoutes } from "./lessons/routes.js";
+import { PgLessonStore } from "./lessons/store.js";
 import { writingRoutes } from "./writing/routes.js";
 import { PgCaptureStore } from "./captures/store.js";
 import { goalRoutes } from "./goals/routes.js";
@@ -147,6 +149,7 @@ export function createApp({ sql, config, now = Date.now, fetchImpl = globalThis.
     ...mcpRoutes({ settings: settingsStore, tasks: taskStore, goals: goalStore, pages: pageStore, captures: captureStore, study: studyStore, now }),
     ...exportRoutes(sql, now),
     ...clipRoutes({ sql, pages: pageStore, settings: settingsStore, ai: aiProvider }),
+    ...lessonRoutes({ lessons: new PgLessonStore(sql, now), pages: pageStore, ai: aiProvider }),
     ...writingRoutes(aiProvider),
   ];
 

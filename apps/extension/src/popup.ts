@@ -1,3 +1,4 @@
+import type { CourseResult } from "./alura.js";
 import { ApiError, createApi, errorMessage, folderOptions, type Api, type DateEvent } from "./api.js";
 import { ext, loadConfig } from "./browser.js";
 import type { Extracted } from "./extract.js";
@@ -41,8 +42,6 @@ function eventLabel(e: DateEvent): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type CourseResult = { ok: true; title: string; markdown: string; lessons: number } | { ok: false; reason: string };
-
 const BULK_ERRORS: Record<string, string> = {
   login: "A sessão da Alura caiu. Entre de novo na Alura e tente outra vez (os cursos já salvos são pulados).",
   network: "Sem conexão com a Alura (várias falhas seguidas).",
@@ -76,6 +75,7 @@ async function saveAllCourses(api: Api, page: Extracted) {
     let created = 0;
     let skipped = 0;
     let lessons = 0;
+    let quizzes = 0;
     // Cursos cuja página não traz a lista de aulas (ou deu erro só nela): ficam de fora, e o resto segue.
     const without: string[] = [];
     let networkFails = 0;
@@ -95,9 +95,11 @@ async function saveAllCourses(api: Api, page: Extracted) {
         continue;
       }
       networkFails = 0;
-      let saved: { existed: boolean };
+      let saved: { id: string; existed: boolean };
       try {
         saved = await api.clip({ url: course.href, title: got.title || course.title, markdown: got.markdown, kind: "lessons", parentId: index.id });
+        // Texto das aulas para o quiz; num curso que já existia, liga os checkboxes que ainda não tinham aula.
+        if (got.contents.length > 0) quizzes += await api.lessons(saved.id, got.contents);
       } catch (err) {
         // Problema com o token ou com o Asa fora do ar vale para todos: para. Erro só deste curso: pula.
         if (!(err instanceof ApiError) || err.status === 401 || err.status === 403 || err.code === "offline") throw err;
@@ -113,7 +115,7 @@ async function saveAllCourses(api: Api, page: Extracted) {
       await sleep(350);
     }
     const missing = without.length > 0 ? `\n\nFicaram sem as aulas (continuam na página da carreira):\n${without.join("\n")}` : "";
-    status(`Pronto: ${created} ${created === 1 ? "curso criado" : "cursos criados"} (${lessons} aulas)${skipped > 0 ? `, ${skipped} já existiam` : ""}.${missing}`, without.length > 0 ? "" : "ok");
+    status(`Pronto: ${created} ${created === 1 ? "curso criado" : "cursos criados"} (${lessons} aulas)${skipped > 0 ? `, ${skipped} já existiam` : ""}; ${quizzes} ${quizzes === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz.${missing}`, without.length > 0 ? "" : "ok");
     const open = $<HTMLAnchorElement>("open");
     open.href = api.pageLink(index.id);
     open.hidden = false;
@@ -127,6 +129,13 @@ async function saveAllCourses(api: Api, page: Extracted) {
     button.disabled = false;
     $<HTMLButtonElement>("save").disabled = false;
   }
+}
+
+/** Baixa o curso da aba atual pela API da Alura (o content script já está injetado). */
+async function fetchCourseInTab(url: string): Promise<CourseResult> {
+  const [tab] = await ext().tabs.query({ active: true, currentWindow: true });
+  const [res] = await ext().scripting.executeScript({ target: { tabId: tab!.id! }, func: (u: string) => (window as unknown as { __asaFetchCourse: (u: string) => unknown }).__asaFetchCourse(u), args: [url] });
+  return res!.result as CourseResult;
 }
 
 async function importDates(api: Api, page: Extracted) {
@@ -232,9 +241,13 @@ async function main() {
     status("Salvando…");
     const folder = $<HTMLSelectElement>("folder").value || null;
     try {
-      const saved = await api.clip({ url: page.url, title: $<HTMLInputElement>("title").value.trim() || page.title, markdown: page.markdown, kind: page.kind, parentId: folder });
+      // Página de curso: pela API da Alura vêm as aulas feitas uma a uma e o texto de cada uma, para o quiz.
+      const course = page.kind === "lessons" ? await fetchCourseInTab(page.url) : null;
+      const markdown = course?.ok ? course.markdown : page.markdown;
+      const saved = await api.clip({ url: page.url, title: $<HTMLInputElement>("title").value.trim() || page.title, markdown, kind: page.kind, parentId: folder });
+      const quizzes = course?.ok && course.contents.length > 0 ? await api.lessons(saved.id, course.contents) : 0;
       if (page.kind !== "course" && page.kind !== "lessons") await ext().storage.local.set({ [LAST_FOLDER]: folder ?? "" });
-      status("Salvo no Asa.", "ok");
+      status(quizzes > 0 ? `Salvo no Asa; ${quizzes} ${quizzes === 1 ? "aula ganhou" : "aulas ganharam"} texto para o quiz.` : "Salvo no Asa.", "ok");
       const open = $<HTMLAnchorElement>("open");
       open.href = api.pageLink(saved.id);
       open.hidden = false;

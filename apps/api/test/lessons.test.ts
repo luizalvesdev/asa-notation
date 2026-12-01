@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { BedrockInvoke } from "../src/ai/bedrock.js";
+import { markdownToDoc } from "../src/chat/markdown.js";
+import { tagLessons } from "../src/lessons/doc.js";
+import { createTestApp, type TestApp } from "./helpers.js";
+
+/** Aulas de um curso: a extensão manda a transcrição, o checkbox fica ligado e marcar a aula passa por um quiz. */
+
+let app: TestApp;
+let cookies: Record<string, string>;
+let sent: { system: string; messages: { role: string; content: unknown }[] }[];
+let replies: unknown[];
+
+const invoke: BedrockInvoke = async ({ body }) => {
+  const parsed = JSON.parse(body) as { system: unknown; messages: { role: string; content: unknown }[] };
+  sent.push({ system: JSON.stringify(parsed.system), messages: parsed.messages });
+  return { status: 200, json: replies.shift() ?? { content: [{ type: "text", text: "?" }], stop_reason: "end_turn" } };
+};
+
+const text = (t: string) => ({ content: [{ type: "text", text: t }], stop_reason: "end_turn" });
+const finish = (t: string, passed: boolean, summary: string) => ({
+  content: [{ type: "text", text: t }, { type: "tool_use", id: "t1", name: "finish_quiz", input: { passed, summary } }],
+  stop_reason: "tool_use",
+});
+
+beforeEach(async () => {
+  sent = [];
+  replies = [];
+  app = await createTestApp({ ai: { provider: "bedrock", modelId: "modelo", region: "us-east-1" }, bedrockInvoke: invoke });
+  cookies = await app.owner();
+});
+
+async function coursePage(markdown: string) {
+  const res = await app.call("POST", "/pages", { cookies, body: { title: "Curso de Kafka", body: markdownToDoc(markdown) } });
+  return (res.body as { page: { id: string } }).page.id;
+}
+
+const items = async (id: string) => {
+  const page = (await app.call("GET", `/pages/${id}`, { cookies })).body as { page: { body: unknown } };
+  const out: { title: string; attrs: Record<string, unknown> }[] = [];
+  const walk = (n: unknown) => {
+    const node = n as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
+    if (node.type === "taskItem") out.push({ title: JSON.stringify(node.content).match(/"text":"([^"]*)"/)?.[1] ?? "", attrs: node.attrs ?? {} });
+    node.content?.forEach(walk);
+  };
+  walk(page.page.body);
+  return out;
+};
+
+describe("tagLessons", () => {
+  it("liga pelo título na ordem e respeita títulos repetidos", () => {
+    const doc = markdownToDoc("## A\n\n- [ ] Apresentação\n- [ ] Para saber mais\n\n## B\n\n- [x] Producer\n- [ ] Para saber mais");
+    const { doc: out, changed } = tagLessons(doc, [
+      { ref: "alura:1", title: "Apresentação" },
+      { ref: "alura:2", title: "Para saber  mais" },
+      { ref: "alura:3", title: "producer" },
+      { ref: "alura:4", title: "Para saber mais" },
+      { ref: "alura:9", title: "Não existe" },
+    ]);
+    expect(changed).toBe(4);
+    expect(JSON.stringify(out).match(/"lesson":"alura:\d"/g)).toEqual(['"lesson":"alura:1"', '"lesson":"alura:2"', '"lesson":"alura:3"', '"lesson":"alura:4"']);
+    // Rodar de novo não muda nada.
+    expect(tagLessons(out, [{ ref: "alura:1", title: "Apresentação" }]).changed).toBe(0);
+  });
+});
+
+describe("POST /lessons", () => {
+  it("guarda o conteúdo e liga os checkboxes, sem mexer no marcado nem na anotação", async () => {
+    const id = await coursePage("## Seção\n\n- [x] Apresentação\n- [ ] Producer");
+    const res = await app.call("POST", "/lessons", {
+      cookies,
+      body: { pageId: id, lessons: [{ ref: "alura:1", title: "Apresentação", kind: "VIDEO", content: "Olá" }, { ref: "alura:2", title: "Producer", kind: "VIDEO", content: "O producer manda mensagens." }] },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ saved: 2, tagged: 2 });
+    const list = await items(id);
+    expect(list.map((i) => [i.title, i.attrs.checked, i.attrs.lesson])).toEqual([
+      ["Apresentação", true, "alura:1"],
+      ["Producer", false, "alura:2"],
+    ]);
+    // Mandar de novo só atualiza o conteúdo.
+    const again = await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "alura:2", title: "Producer", kind: "VIDEO", content: "Novo" }] } });
+    expect(again.body).toEqual({ saved: 1, tagged: 0 });
+  });
+
+  it("recusa lista inválida e página que não existe", async () => {
+    const id = await coursePage("- [ ] A");
+    expect((await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "", title: "A", content: "x" }] } })).status).toBe(400);
+    expect((await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "a", title: "A", content: "  " }] } })).status).toBe(400);
+    expect((await app.call("POST", "/lessons", { cookies, body: { pageId: "00000000-0000-4000-8000-000000000000", lessons: [] } })).status).toBe(404);
+  });
+});
+
+describe("POST /lessons/quiz", () => {
+  async function setup() {
+    const id = await coursePage("- [ ] Producer");
+    await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "alura:2", title: "Producer", kind: "VIDEO", content: "O producer escolhe a partição pela chave." }] } });
+    return id;
+  }
+
+  it("primeira pergunta leva a transcrição; o fim grava o resultado", async () => {
+    const id = await setup();
+    replies.push(text("Como o producer escolhe a partição?"));
+    const first = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [] } });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ reply: "Como o producer escolhe a partição?", done: null });
+    expect(JSON.stringify(sent[0]!.messages[0]!.content)).toContain("escolhe a partição pela chave");
+
+    replies.push(finish("✅ Isso: pela chave.", true, "Entendeu partição por chave."));
+    const end = await app.call("POST", "/lessons/quiz", {
+      cookies,
+      body: { pageId: id, ref: "alura:2", messages: [{ role: "assistant", text: "Como o producer escolhe a partição?" }, { role: "user", text: "Pela chave" }] },
+    });
+    expect(end.body).toEqual({ reply: "✅ Isso: pela chave.", done: { passed: true, summary: "Entendeu partição por chave." } });
+    expect(sent[1]!.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("não encerra antes de qualquer resposta", async () => {
+    const id = await setup();
+    replies.push(finish("Pergunta 1?", true, "x"));
+    const res = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [] } });
+    expect((res.body as { done: unknown }).done).toBeNull();
+  });
+
+  it("recusa conversa fora de ordem e aula sem conteúdo", async () => {
+    const id = await setup();
+    const bad = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [{ role: "user", text: "oi" }] } });
+    expect(bad.status).toBe(400);
+    const missing = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:99", messages: [] } });
+    expect(missing.status).toBe(404);
+  });
+});
