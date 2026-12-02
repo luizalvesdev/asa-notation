@@ -1,6 +1,6 @@
 import type { ToolSpec } from "../ai/anthropic.js";
 import { lessonItems } from "../lessons/doc.js";
-import type { LessonRef, PgLessonStore } from "../lessons/store.js";
+import type { AskedQuestion, LessonRef, PgLessonStore } from "../lessons/store.js";
 import type { PgPageStore } from "../pages/store.js";
 import { isUuid } from "../routing.js";
 import type { ToolHandler } from "./agent.js";
@@ -13,15 +13,30 @@ import type { ToolHandler } from "./agent.js";
 const MAX_COURSES = 60;
 /** Folga abaixo do corte do resultado: a lista para antes de passar daqui, para o JSON chegar inteiro. */
 const LIST_BUDGET = 7000;
+const TOPICS_BUDGET = 2000;
+const QUESTIONS_BUDGET = 5000;
+const SNIPPETS = 12;
 const PART = 4000;
 const ATTEMPTS = 2;
 
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}…` : value);
 
+/** Placar por assunto, com os de mais erro primeiro. */
+function byTopic(questions: AskedQuestion[]) {
+  const topics = new Map<string, { assunto: string; certo: number; parcial: number; errado: number }>();
+  for (const q of questions) {
+    const score = topics.get(q.topic) ?? { assunto: q.topic, certo: 0, parcial: 0, errado: 0 };
+    score[q.result]++;
+    topics.set(q.topic, score);
+  }
+  const weight = (s: { parcial: number; errado: number }) => s.errado * 2 + s.parcial;
+  return [...topics.values()].sort((a, b) => weight(b) - weight(a));
+}
+
 /** Os primeiros itens que cabem no resultado. */
-function fit<T>(items: T[]): T[] {
+function fit<T>(items: T[], budget = LIST_BUDGET): T[] {
   let size = 0;
-  const end = items.findIndex((item) => (size += JSON.stringify(item).length + 1) > LIST_BUDGET);
+  const end = items.findIndex((item) => (size += JSON.stringify(item).length + 1) > budget);
   return end < 0 ? items : items.slice(0, end);
 }
 
@@ -29,8 +44,13 @@ export const LESSON_SPECS: Record<string, ToolSpec> = {
   list_lessons: {
     name: "list_lessons",
     description:
-      "Aulas que têm transcrição guardada. Sem argumentos: os cursos, com quantas aulas o usuário já estudou. Com `query` (assunto, ex.: \"cache\") ou `pageId` (um curso): as aulas estudadas (marcadas ou com quiz feito), com a anotação do usuário e o resultado do último quiz. `all` inclui as ainda não estudadas.",
+      "Aulas que têm transcrição guardada. Sem argumentos: os cursos, com quantas aulas o usuário já estudou. Com `query` (assunto, ex.: \"cache\"; busca no curso, título, transcrição, anotação e perguntas de quiz, da mais relevante para a menos, com um trecho) ou `pageId` (um curso): as aulas estudadas (marcadas ou com quiz feito), com a anotação do usuário e o resultado do último quiz. `all` inclui as ainda não estudadas.",
     input_schema: { type: "object", properties: { query: { type: "string", description: "Palavras do assunto, opcional" }, pageId: { type: "string", description: "Id da página do curso, opcional" }, all: { type: "boolean", description: "Incluir aulas não estudadas" } } },
+  },
+  list_questions: {
+    name: "list_questions",
+    description: "Perguntas de quiz que o usuário já respondeu, com o assunto, o resultado e o que faltou, e o placar por assunto (os mais fracos primeiro). Sem `all`, lista só as erradas ou parciais. `query` filtra por assunto.",
+    input_schema: { type: "object", properties: { query: { type: "string", description: "Assunto, opcional" }, all: { type: "boolean", description: "Incluir as que ele acertou" } } },
   },
   read_lesson: {
     name: "read_lesson",
@@ -71,18 +91,36 @@ export function lessonHandlers({ lessons, pages }: { lessons: PgLessonStore; pag
           cursos: fit(courses.map((c) => ({ pageId: c.pageId, curso: c.course, aulas: c.items.length, estudadas: c.items.filter((i) => i.studied).length, paraRever: c.items.filter((i) => i.quizPassed === false).length }))),
         });
       }
+      const rank = new Map(found.map((l, i) => [`${l.pageId} ${l.ref}`, i]));
       const all = courses.flatMap((c) => c.items.filter((i) => input.all === true || i.studied));
+      // Com busca, a relevância manda; sem busca, a ordem da página.
+      if (query !== "") all.sort((a, b) => rank.get(`${a.pageId} ${a.ref}`)! - rank.get(`${b.pageId} ${b.ref}`)!);
+      const snippets = await lessons.snippets(all.slice(0, SNIPPETS), query);
       return JSON.stringify({
         total: all.length,
-        aulas: fit(all.map((l) => ({
+        aulas: fit(all.map((l, i) => ({
           pageId: l.pageId,
           ref: l.ref,
           curso: l.course,
           aula: clip(l.title, 100),
           feita: l.checked,
+          ...(snippets[i] ? { trecho: clip(snippets[i]!, 200) } : {}),
           ...(l.note ? { anotacao: clip(l.note, 120) } : {}),
           ...(l.quizPassed === null ? {} : { quiz: l.quizPassed ? "passou" : "não passou", resumoDoQuiz: clip(l.quizSummary ?? "", 120) }),
         }))),
+      });
+    },
+    async list_questions(input) {
+      const query = typeof input.query === "string" ? input.query.trim().slice(0, 200) : "";
+      const found = await lessons.questions(query);
+      const shown = found.filter((q) => input.all === true || q.result !== "certo");
+      return JSON.stringify({
+        assuntos: fit(byTopic(found), TOPICS_BUDGET),
+        total: shown.length,
+        perguntas: fit(
+          shown.map((q) => ({ assunto: q.topic, pergunta: clip(q.question, 200), resultado: q.result, faltou: clip(q.feedback, 200), curso: q.course, aula: clip(q.lesson, 100), pageId: q.pageId, ref: q.ref, data: q.takenAt.slice(0, 10) })),
+          QUESTIONS_BUDGET,
+        ),
       });
     },
     async read_lesson(input) {

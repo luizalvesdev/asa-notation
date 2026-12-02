@@ -98,6 +98,7 @@ export function toolLabel(name: string): string {
   if (name === "search_notes") return "Buscando nas suas notas…";
   if (name === "read_note") return "Lendo a página…";
   if (name === "list_lessons") return "Vendo suas aulas…";
+  if (name === "list_questions") return "Vendo o que você errou…";
   if (name === "read_lesson") return "Lendo a aula…";
   if (name === "list_inbox") return "Olhando a Inbox…";
   if (name === "list_decks" || name === "list_weak_cards") return "Consultando seus estudos…";

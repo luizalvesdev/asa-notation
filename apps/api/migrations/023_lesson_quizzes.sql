@@ -11,3 +11,19 @@ create table lesson_quizzes (
   foreign key (page_id, ref) references lessons(page_id, ref) on delete cascade
 );
 create index lesson_quizzes_lesson_idx on lesson_quizzes (page_id, ref, id);
+
+-- Cada pergunta do quiz como registro próprio, com o assunto, para o Tutor achar o que o usuário errou.
+create table lesson_questions (
+  quiz_id  bigint not null references lesson_quizzes(id) on delete cascade,
+  position int not null,
+  topic    text not null check (char_length(topic) <= 80),
+  question text not null check (char_length(question) <= 500),
+  result   text not null check (result in ('certo', 'parcial', 'errado')),
+  feedback text not null check (char_length(feedback) <= 500),
+  primary key (quiz_id, position)
+);
+
+-- Busca textual em português das aulas (sem acento, com variações da palavra), com o título pesando mais.
+alter table lessons add column search tsvector generated always as (
+  setweight(to_tsvector('portuguese', asa_unaccent(title)), 'A') || setweight(to_tsvector('portuguese', asa_unaccent(content)), 'C')
+) stored;

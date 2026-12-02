@@ -18,8 +18,8 @@ const invoke: BedrockInvoke = async ({ body }) => {
 };
 
 const text = (t: string) => ({ content: [{ type: "text", text: t }], stop_reason: "end_turn" });
-const finish = (t: string, passed: boolean, summary: string) => ({
-  content: [{ type: "text", text: t }, { type: "tool_use", id: "t1", name: "finish_quiz", input: { passed, summary } }],
+const finish = (t: string, passed: boolean, summary: string, questions: unknown[] = []) => ({
+  content: [{ type: "text", text: t }, { type: "tool_use", id: "t1", name: "finish_quiz", input: { passed, summary, questions } }],
   stop_reason: "tool_use",
 });
 
@@ -187,5 +187,65 @@ describe("Tutor e as aulas", () => {
       quizzes: [{ passou: false, conversa: ["Quiz: Como escolhe a partição?", "Usuário: Sorteio", "Quiz: ❌ É pela chave."] }],
     });
   });
-});
 
+  it("busca sem acento e com variação da palavra, na anotação também, da mais relevante para a menos", async () => {
+    const note = { type: "taskItem", attrs: { checked: true, note: "rever idempotência" }, content: [{ type: "paragraph", content: [{ type: "text", text: "Consumer" }] }] };
+    const id = await coursePage("- [x] Producer\n- [x] Filas");
+    const page = (await app.call("GET", `/pages/${id}`, { cookies })).body as { page: { body: { content: unknown[] }; rev: number } };
+    const body = { ...page.page.body, content: [...page.page.body.content, { type: "taskList", content: [note] }] };
+    await app.call("PATCH", `/pages/${id}`, { cookies, body: { body, rev: page.page.rev } });
+    await app.call("POST", "/lessons", {
+      cookies,
+      body: {
+        pageId: id,
+        lessons: [
+          { ref: "a:1", title: "Producer", kind: "VIDEO", content: "O producer escolhe a partição; a fila é citada de passagem." },
+          { ref: "a:2", title: "Filas", kind: "VIDEO", content: "Uma fila guarda mensagens." },
+          { ref: "a:3", title: "Consumer", kind: "VIDEO", content: "O consumer lê mensagens." },
+        ],
+      },
+    });
+    const search = async (query: string) => {
+      sent = [];
+      replies.push(tool("list_lessons", { query }, "a"), text("ok"));
+      await app.call("POST", "/chat/send", { cookies, body: { agent: "tutor", text: "oi" } });
+      return result(1) as { total: number; aulas: { ref: string; trecho?: string }[] };
+    };
+    expect((await search("particao")).aulas.map((a) => a.ref)).toEqual(["a:1"]);
+    expect((await search("fila de")).aulas.map((a) => a.ref)).toEqual(["a:2", "a:1"]);
+    expect((await search("idempotencia")).aulas.map((a) => a.ref)).toEqual(["a:3"]);
+    // Sem aula com todas as palavras, vale qualquer uma.
+    expect((await search("partição zookeeper")).aulas.map((a) => a.ref)).toEqual(["a:1"]);
+    expect((await search("particao")).aulas[0]!.trecho).toBeDefined();
+    expect((await search("zookeeper")).total).toBe(0);
+  });
+
+  it("guarda cada pergunta com o assunto, mostra os mais fracos e repete o nome no próximo quiz", async () => {
+    const id = await coursePage("- [ ] Producer");
+    await app.call("POST", "/lessons", { cookies, body: { pageId: id, lessons: [{ ref: "a:1", title: "Producer", kind: "VIDEO", content: "O producer escolhe a partição pela chave." }] } });
+    replies.push(
+      finish("fim", false, "Rever.", [
+        { topic: "Acks", question: "O que são acks?", result: "certo", feedback: "Ok." },
+        { topic: "Partição por chave", question: "Como escolhe a partição?", result: "errado", feedback: "Pela chave." },
+        { topic: "", question: "incompleta", result: "errado", feedback: "" },
+      ]),
+    );
+    const messages = [{ role: "assistant", text: "Como escolhe a partição?" }, { role: "user", text: "Sorteio" }];
+    const end = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "a:1", messages } });
+    expect(end.body).toEqual({ reply: "fim", done: { passed: false, summary: "Rever." } });
+
+    sent = [];
+    replies.push(tool("list_questions", {}, "a"), text("ok"));
+    await app.call("POST", "/chat/send", { cookies, body: { agent: "tutor", text: "o que errei?" } });
+    expect(result(1)).toMatchObject({
+      assuntos: [{ assunto: "partição por chave", errado: 1 }, { assunto: "acks", certo: 1 }],
+      total: 1,
+      perguntas: [{ assunto: "partição por chave", resultado: "errado", faltou: "Pela chave.", aula: "Producer" }],
+    });
+
+    sent = [];
+    replies.push(text("Pergunta?"));
+    await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "a:1", messages: [] } });
+    expect(JSON.stringify(sent[0]!.messages[0]!.content)).toContain("partição por chave");
+  });
+});

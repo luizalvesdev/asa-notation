@@ -10,10 +10,20 @@ export const MAX_TURNS = 14;
 export const MAX_ANSWER = 2000;
 const MAX_CONTENT = 40_000;
 const MAX_SUMMARY = 600;
+const MAX_QUESTIONS = 6;
+const RESULTS = ["certo", "parcial", "errado"] as const;
 
 export interface QuizTurn {
   role: "assistant" | "user";
   text: string;
+}
+
+export interface QuizQuestion {
+  topic: string;
+  question: string;
+  result: (typeof RESULTS)[number];
+  /** O que faltou, ou a resposta certa em uma frase. */
+  feedback: string;
 }
 
 export interface QuizStep {
@@ -21,6 +31,8 @@ export interface QuizStep {
   reply: string;
   /** Preenchido quando o quiz acabou. */
   done: { passed: boolean; summary: string } | null;
+  /** As perguntas feitas, uma a uma, quando o quiz acabou. */
+  questions: QuizQuestion[];
 }
 
 const FINISH: ToolSpec = {
@@ -31,8 +43,23 @@ const FINISH: ToolSpec = {
     properties: {
       passed: { type: "boolean", description: "true se o usuário mostrou que entendeu as ideias principais da aula (a maioria das respostas certa ou quase certa)." },
       summary: { type: "string", description: "Uma ou duas frases: o que ficou firme e o que vale rever. Curto, em português." },
+      questions: {
+        type: "array",
+        maxItems: MAX_QUESTIONS,
+        description: "Cada pergunta feita no quiz, na ordem.",
+        items: {
+          type: "object",
+          properties: {
+            topic: { type: "string", description: "O conceito cobrado, em 1 a 4 palavras e minúsculas (ex.: \"cache\", \"partição por chave\")." },
+            question: { type: "string", description: "A pergunta, compreensível sem o resto da conversa." },
+            result: { type: "string", enum: [...RESULTS] },
+            feedback: { type: "string", description: "Uma frase: o que faltou ou a resposta certa." },
+          },
+          required: ["topic", "question", "result", "feedback"],
+        },
+      },
     },
-    required: ["passed", "summary"],
+    required: ["passed", "summary", "questions"],
   },
 };
 
@@ -67,12 +94,26 @@ export function validHistory(raw: unknown): QuizTurn[] {
   return turns;
 }
 
-export async function quizStep(model: ModelFn, input: { course: string; title: string; content: string; note: string; history: QuizTurn[] }): Promise<QuizStep> {
+/** O que o modelo mandou vem sem garantia: entra só o que está completo. */
+function parseQuestions(raw: unknown): QuizQuestion[] {
+  if (!Array.isArray(raw)) return [];
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  return raw.slice(0, MAX_QUESTIONS).flatMap((item) => {
+    const r = (item ?? {}) as Record<string, unknown>;
+    const topic = text(r.topic, 80).toLowerCase();
+    const question = text(r.question, 500);
+    const result = RESULTS.find((v) => v === r.result);
+    return topic && question && result ? [{ topic, question, result, feedback: text(r.feedback, 500) }] : [];
+  });
+}
+
+export async function quizStep(model: ModelFn, input: { course: string; title: string; content: string; note: string; topics: string[]; history: QuizTurn[] }): Promise<QuizStep> {
   const content = input.content.slice(0, MAX_CONTENT);
   const intro = [
     `<curso>${input.course}</curso>`,
     `<aula titulo="${input.title.replace(/"/g, "'")}">\n${content}\n</aula>`,
     input.note ? `<anotacao_do_usuario>\n${input.note}\n</anotacao_do_usuario>` : "",
+    input.topics.length > 0 ? `<assuntos_ja_usados>\n${input.topics.join("; ")}\n</assuntos_ja_usados>\nAo preencher \`topic\`, repita um destes quando for o mesmo conceito.` : "",
     "Comece o quiz: faça a primeira pergunta.",
   ]
     .filter(Boolean)
@@ -81,7 +122,7 @@ export async function quizStep(model: ModelFn, input: { course: string; title: s
   // Já respondeu 3 perguntas: a próxima resposta da IA tem de fechar.
   const answers = input.history.filter((t) => t.role === "user").length;
   const system = answers >= 3 ? `${SYSTEM}\n\nO usuário já respondeu ${answers} perguntas: avalie a última e chame finish_quiz agora.` : SYSTEM;
-  const response = await model({ system, messages, tools: [FINISH], maxTokens: 1200 });
+  const response = await model({ system, messages, tools: [FINISH], maxTokens: 2000 });
   const text = response.content
     .filter((b): b is TextBlock => b.type === "text")
     .map((b) => b.text)
@@ -89,8 +130,8 @@ export async function quizStep(model: ModelFn, input: { course: string; title: s
     .trim();
   const call = response.content.find((b): b is ToolUseBlock => b.type === "tool_use" && b.name === FINISH.name);
   // Sem nenhuma resposta ainda, não há o que encerrar: vale só a pergunta.
-  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null };
+  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null, questions: [] };
   const summary = typeof call.input.summary === "string" ? call.input.summary.trim().slice(0, MAX_SUMMARY) : "";
   const passed = call.input.passed === true;
-  return { reply: text || summary, done: { passed, summary } };
+  return { reply: text || summary, done: { passed, summary }, questions: parseQuestions(call.input.questions) };
 }

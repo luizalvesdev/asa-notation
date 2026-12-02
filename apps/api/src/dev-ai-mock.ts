@@ -27,7 +27,7 @@ export const mockProvider: FetchLike = async (_url, init) => {
     return reply(
       [
         { type: "text", text: ok ? "✅ Isso mesmo." : "❌ Faltou explicar o problema." },
-        { type: "tool_use", id: "mock1", name: "finish_quiz", input: { passed: ok, summary: ok ? "Entendeu a ideia central." : "Rever o começo da aula." } },
+        { type: "tool_use", id: "mock1", name: "finish_quiz", input: { passed: ok, summary: ok ? "Entendeu a ideia central." : "Rever o começo da aula.", questions: [{ topic: "ideia central", question: "Qual é a ideia central da aula?", result: ok ? "certo" : "errado", feedback: "Rever o começo." }] } },
       ],
       "tool_use",
     );
