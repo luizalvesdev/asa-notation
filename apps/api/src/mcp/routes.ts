@@ -2,6 +2,7 @@ import type { PgCaptureStore } from "../captures/store.js";
 import { executeDraft } from "../chat/execute.js";
 import { toolsFor, type StoreContext } from "../chat/tools.js";
 import type { PgGoalStore } from "../goals/store.js";
+import type { PgLessonStore } from "../lessons/store.js";
 import { localParts } from "../notifications/checkins.js";
 import type { PgPageStore } from "../pages/store.js";
 import { isRecord, json, type Route } from "../routing.js";
@@ -22,6 +23,7 @@ interface Deps {
   pages: PgPageStore;
   captures: PgCaptureStore;
   study: PgStudyStore;
+  lessons: PgLessonStore;
   now: () => number;
 }
 
@@ -55,6 +57,7 @@ export function mcpRoutes(deps: Deps): Route[] {
       captures: deps.captures,
       study: deps.study,
       settings: deps.settings,
+      lessons: deps.lessons,
       today: localParts(nowMs, (await deps.settings.get()).timezone).date,
     };
     const { specs, handlers } = toolsFor("renato", {

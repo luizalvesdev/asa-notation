@@ -104,6 +104,14 @@ export function markDone(doc: unknown, progress: { title: string; done: boolean 
   return { doc: copy, changed };
 }
 
+/** As aulas ligadas a um checkbox, na ordem da página. */
+export function lessonItems(doc: unknown): { ref: string; checked: boolean; note: string }[] {
+  return taskItems(doc).flatMap((item) => {
+    const { lesson, checked, note } = attrsOf(item);
+    return typeof lesson === "string" && lesson !== "" ? [{ ref: lesson, checked: checked === true, note: typeof note === "string" ? note.trim() : "" }] : [];
+  });
+}
+
 /** Anotação do usuário no item da aula, se houver. */
 export function lessonNote(doc: unknown, ref: string): string {
   const item = taskItems(doc).find((i) => isNode(i.attrs) && i.attrs.lesson === ref);

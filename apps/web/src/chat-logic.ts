@@ -97,6 +97,8 @@ export function toolLabel(name: string): string {
   if (name === "list_pages") return "Olhando suas páginas…";
   if (name === "search_notes") return "Buscando nas suas notas…";
   if (name === "read_note") return "Lendo a página…";
+  if (name === "list_lessons") return "Vendo suas aulas…";
+  if (name === "read_lesson") return "Lendo a aula…";
   if (name === "list_inbox") return "Olhando a Inbox…";
   if (name === "list_decks" || name === "list_weak_cards") return "Consultando seus estudos…";
   if (/^(propose_|create_|append_|replace_|rewrite_)/.test(name)) return "Preparando o conteúdo…";

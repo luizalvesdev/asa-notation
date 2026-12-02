@@ -118,6 +118,7 @@ export function createApp({ sql, config, now = Date.now, fetchImpl = globalThis.
   const goalStore = new PgGoalStore(sql, now);
   const studyStore = new PgStudyStore(sql, now);
   const captureStore = new PgCaptureStore(sql, now);
+  const lessonStore = new PgLessonStore(sql, now);
   const secretStore = new PgSecretStore(sql, secretsKey(config.sessionSecret), now);
   const aiProvider = createProvider({ config: ai, secrets: secretStore, fetchImpl, ...(bedrockInvoke ? { bedrockInvoke } : {}), ...(bedrockStream ? { bedrockStream } : {}) });
   const routes: Route[] = [
@@ -141,15 +142,16 @@ export function createApp({ sql, config, now = Date.now, fetchImpl = globalThis.
       pages: pageStore,
       captures: captureStore,
       study: studyStore,
+      lessons: lessonStore,
       fetchImpl,
       now,
     }),
     ...tokenRoutes(tokenStore),
     ...pushRoutes(pushDeps(sql, config, now, pushFetch)),
-    ...mcpRoutes({ settings: settingsStore, tasks: taskStore, goals: goalStore, pages: pageStore, captures: captureStore, study: studyStore, now }),
+    ...mcpRoutes({ settings: settingsStore, tasks: taskStore, goals: goalStore, pages: pageStore, captures: captureStore, study: studyStore, lessons: lessonStore, now }),
     ...exportRoutes(sql, now),
     ...clipRoutes({ sql, pages: pageStore, settings: settingsStore, ai: aiProvider }),
-    ...lessonRoutes({ lessons: new PgLessonStore(sql, now), pages: pageStore, ai: aiProvider }),
+    ...lessonRoutes({ lessons: lessonStore, pages: pageStore, ai: aiProvider }),
     ...writingRoutes(aiProvider),
   ];
 

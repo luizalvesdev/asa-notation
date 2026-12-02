@@ -104,7 +104,7 @@ export function lessonRoutes({ lessons, pages, ai }: Deps): Route[] {
         if (!model) return json(409, { error: "ai_not_configured" });
         try {
           const step = await quizStep(model, { course: page.title, title: lesson.title, content: lesson.content, note: lessonNote(page.body, lesson.ref), history });
-          if (step.done) await lessons.saveQuiz(page.id, lesson.ref, step.done.passed, step.done.summary);
+          if (step.done) await lessons.saveQuiz(page.id, lesson.ref, step.done.passed, step.done.summary, [...history, { role: "assistant", text: step.reply }]);
           return json(200, step);
         } catch (err) {
           if (err instanceof ProviderError) return json(err.status === 429 ? 429 : 502, { error: err.status === 429 ? "ai_busy" : "ai_failed" });

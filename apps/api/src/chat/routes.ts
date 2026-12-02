@@ -2,6 +2,7 @@ import { ProviderError, createModel, type FetchLike } from "../ai/anthropic.js";
 import type { AiProvider } from "../ai/provider.js";
 import type { PgCaptureStore } from "../captures/store.js";
 import type { PgGoalStore } from "../goals/store.js";
+import type { PgLessonStore } from "../lessons/store.js";
 import type { PgPageStore } from "../pages/store.js";
 import type { PgStudyStore } from "../study/store.js";
 import type { ApiRequest, ApiResponse } from "../http.js";
@@ -28,6 +29,7 @@ interface Deps {
   pages: PgPageStore;
   captures: PgCaptureStore;
   study: PgStudyStore;
+  lessons: PgLessonStore;
   fetchImpl: FetchLike;
   provider: AiProvider;
   now: () => number;
@@ -56,6 +58,7 @@ export function chatRoutes(deps: Deps): Route[] {
     captures: deps.captures,
     study: deps.study,
     settings: deps.settings,
+    lessons: deps.lessons,
     today: localParts(nowMs, (await settings.get()).timezone).date,
   });
 

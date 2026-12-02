@@ -158,3 +158,34 @@ describe("POST /lessons/quiz", () => {
     expect(missing.status).toBe(404);
   });
 });
+
+describe("Tutor e as aulas", () => {
+  const tool = (name: string, input: unknown, id: string) => ({ content: [{ type: "tool_use", id, name, input }], stop_reason: "tool_use" });
+  const result = (i: number) => {
+    const last = sent[i]!.messages.at(-1)!.content as { content: string }[];
+    return JSON.parse(last[0]!.content) as Record<string, unknown>;
+  };
+
+  it("acha a aula estudada pelo assunto e lê a transcrição com o quiz anterior", async () => {
+    const id = await coursePage("- [ ] Producer\n- [ ] Consumer");
+    await app.call("POST", "/lessons", {
+      cookies,
+      body: { pageId: id, lessons: [{ ref: "alura:1", title: "Producer", kind: "VIDEO", content: "O producer escolhe a partição pela chave." }, { ref: "alura:2", title: "Consumer", kind: "VIDEO", content: "O consumer lê a partição." }] },
+    });
+    replies.push(finish("❌ É pela chave.", false, "Rever partição por chave."));
+    await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:1", messages: [{ role: "assistant", text: "Como escolhe a partição?" }, { role: "user", text: "Sorteio" }] } });
+
+    sent = [];
+    replies.push(tool("list_lessons", { query: "partição" }, "a"), tool("read_lesson", { pageId: id, ref: "alura:1" }, "b"), text("Pergunta"));
+    const res = await app.call("POST", "/chat/send", { cookies, body: { agent: "tutor", text: "Me pergunta sobre partição" } });
+    expect(res.status).toBe(200);
+    // A aula não marcada e sem quiz fica de fora.
+    expect(result(1)).toMatchObject({ total: 1, aulas: [{ ref: "alura:1", feita: false, quiz: "não passou" }] });
+    expect(result(2)).toMatchObject({
+      aula: "Producer",
+      transcricao: "O producer escolhe a partição pela chave.",
+      quizzes: [{ passou: false, conversa: ["Quiz: Como escolhe a partição?", "Usuário: Sorteio", "Quiz: ❌ É pela chave."] }],
+    });
+  });
+});
+
