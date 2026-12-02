@@ -216,7 +216,7 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
               )}
             </div>
             {!done && (
-              <button className="btn btn-fan btn-sm" type="button" aria-pressed={code} onClick={() => { setCode(!code); area.current?.focus(); }} style={{ alignSelf: "flex-end", flexShrink: 0, marginBottom: -6, fontFamily: "var(--mono)" }} title={code ? "Voltar a responder em texto" : "Responder com código"}>
+              <button className="btn btn-fan btn-sm" type="button" aria-pressed={code} onClick={() => { setCode(!code); area.current?.focus(); }} style={{ alignSelf: "flex-start", flexShrink: 0, marginBottom: -6, fontFamily: "var(--mono)" }} title={code ? "Voltar a responder em texto" : "Responder com código"}>
                 {code ? "texto" : "</> código"}
               </button>
             )}
