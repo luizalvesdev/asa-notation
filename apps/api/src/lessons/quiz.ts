@@ -39,6 +39,9 @@ export interface QuizStep {
 
 /** O modelo põe isto na fala quando a resposta esperada é código; sai do texto antes de mostrar. */
 const CODE_MARK = /[ \t]*\[c[óo]digo\][ \t]*\n?/gi;
+/** O modelo às vezes marca uma pergunta de conceito: a marca só vale se a fala manda escrever algo. */
+const ASKS_TO_WRITE = /(?<!\p{L})(escreva|reescreva|complete|corrija|implemente|codifique|crie|monte|resolva)(?!\p{L})/iu;
+const CHALLENGE = /^\s*desafio/i;
 
 const FINISH: ToolSpec = {
   name: "finish_quiz",
@@ -74,7 +77,7 @@ const SYSTEM = [
   "Regras:",
   "- Faça de 2 a 3 perguntas no total, uma por mensagem, curtas e concretas. Mire nas ideias centrais da aula (o porquê, quando usar, o que acontece se não usar), não em detalhes decorados como nomes de arquivos ou falas do instrutor.",
   "- Aula de apresentação ou só de contexto (sem conteúdo técnico): 1 pergunta leve basta.",
-  "- Se a aula tem código ou é um desafio (pede para programar ou escrever um algoritmo), uma das perguntas, de preferência a última, pede para ele ESCREVER um trecho curto (até umas 15 linhas), na linguagem da aula: completar, corrigir ou resolver algo parecido com o que foi mostrado, sem exigir decorar nomes de biblioteca. Num desafio, peça a solução do próprio desafio ou de uma parte dele. Escreva [codigo] sozinho numa linha na mensagem que faz essa pergunta. Aula sem nada de programação não leva pergunta de código.",
+  "- Se a aula tem código ou é um desafio (pede para programar ou escrever um algoritmo), uma das perguntas, de preferência a última, pede para ele ESCREVER um trecho curto (até umas 15 linhas), na linguagem da aula: completar, corrigir ou resolver algo parecido com o que foi mostrado, sem exigir decorar nomes de biblioteca. Num desafio, peça a solução do próprio desafio ou de uma parte dele. Escreva [codigo] sozinho numa linha SOMENTE na mensagem que manda escrever, com um verbo claro (escreva, complete, corrija, implemente). Pergunta de \"por que\", \"o que acontece\" ou de prever uma saída se responde em texto e NÃO leva [codigo]. Aula sem nada de programação não leva pergunta de código.",
   "- Código que você mostrar vai em bloco cercado por ```. Resposta em código você avalia lendo (nada é executado): julgue a lógica e o conceito, aceite deslize de sintaxe e aponte-o em uma linha. Em `question`, no finish_quiz, descreva o que foi pedido em até 300 caracteres, sem o bloco de código.",
   "- Depois de cada resposta, avalie em até 3 linhas: comece com ✅ (certo), 🟡 (parcial) ou ❌ (errado), diga o que faltou e dê a resposta certa em uma frase. Então faça a próxima pergunta na mesma mensagem.",
   "- Se ele disser que não sabe, dê uma dica antes de explicar.",
@@ -122,7 +125,9 @@ export async function quizStep(model: ModelFn, input: { course: string; title: s
     `<aula titulo="${input.title.replace(/"/g, "'")}">\n${content}\n</aula>`,
     input.note ? `<anotacao_do_usuario>\n${input.note}\n</anotacao_do_usuario>` : "",
     input.topics.length > 0 ? `<assuntos_ja_usados>\n${input.topics.join("; ")}\n</assuntos_ja_usados>\nAo preencher \`topic\`, repita um destes quando for o mesmo conceito.` : "",
-    "Comece o quiz: faça a primeira pergunta.",
+    CHALLENGE.test(input.title)
+      ? "Esta aula é um desafio. Comece o quiz: a primeira pergunta manda escrever a solução do desafio (ou o núcleo dela), em código ou pseudocódigo, com [codigo]. Resuma o enunciado em poucas linhas antes."
+      : "Comece o quiz: faça a primeira pergunta.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -138,7 +143,7 @@ export async function quizStep(model: ModelFn, input: { course: string; title: s
   const text = said.replace(CODE_MARK, "").trim();
   const call = response.content.find((b): b is ToolUseBlock => b.type === "tool_use" && b.name === FINISH.name);
   // Sem nenhuma resposta ainda, não há o que encerrar: vale só a pergunta.
-  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null, questions: [], code: text !== "" && said.search(CODE_MARK) >= 0 };
+  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null, questions: [], code: said.search(CODE_MARK) >= 0 && ASKS_TO_WRITE.test(text) };
   const summary = typeof call.input.summary === "string" ? call.input.summary.trim().slice(0, MAX_SUMMARY) : "";
   const passed = call.input.passed === true;
   return { reply: text || summary, done: { passed, summary }, questions: parseQuestions(call.input.questions), code: false };

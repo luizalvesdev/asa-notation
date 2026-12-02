@@ -155,6 +155,13 @@ describe("POST /lessons/quiz", () => {
     expect(JSON.stringify(sent[1]!.messages[2]!.content)).toContain('"    producer.Send(msg);\\n}"');
   });
 
+  it("marca em pergunta de conceito não liga o modo código", async () => {
+    const id = await setup();
+    replies.push(text("[codigo]\nPor que o algoritmo precisa de uma condição de parada? O que aconteceria sem ela?"));
+    const res = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [] } });
+    expect(res.body).toEqual({ reply: "Por que o algoritmo precisa de uma condição de parada? O que aconteceria sem ela?", done: null });
+  });
+
   it("não encerra antes de qualquer resposta", async () => {
     const id = await setup();
     replies.push(finish("Pergunta 1?", true, "x"));
