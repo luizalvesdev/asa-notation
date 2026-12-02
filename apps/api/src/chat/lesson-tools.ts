@@ -33,6 +33,29 @@ function byTopic(questions: AskedQuestion[]) {
   return [...topics.values()].sort((a, b) => weight(b) - weight(a));
 }
 
+/** As perguntas juntadas por quiz, na ordem recebida. O placar conta todas; `wrong` esconde as certas da lista. */
+function byQuiz(questions: AskedQuestion[], wrong: boolean) {
+  const quizzes = new Map<string, AskedQuestion[]>();
+  for (const q of questions) quizzes.set(q.quizId, [...(quizzes.get(q.quizId) ?? []), q]);
+  return [...quizzes.values()].flatMap((list) => {
+    const shown = list.filter((q) => !wrong || q.result !== "certo");
+    if (shown.length === 0) return [];
+    const { course, lesson, pageId, ref, takenAt } = list[0]!;
+    const count = (result: AskedQuestion["result"]) => list.filter((q) => q.result === result).length;
+    return [
+      {
+        curso: course,
+        aula: clip(lesson, 100),
+        pageId,
+        ref,
+        data: takenAt.slice(0, 10),
+        placar: { perguntas: list.length, certas: count("certo"), parciais: count("parcial"), erradas: count("errado") },
+        perguntas: shown.map((q) => ({ assunto: q.topic, pergunta: clip(q.question, 200), resultado: q.result, faltou: clip(q.feedback, 200) })),
+      },
+    ];
+  });
+}
+
 /** Os primeiros itens que cabem no resultado. */
 function fit<T>(items: T[], budget = LIST_BUDGET): T[] {
   let size = 0;
@@ -49,7 +72,7 @@ export const LESSON_SPECS: Record<string, ToolSpec> = {
   },
   list_questions: {
     name: "list_questions",
-    description: "Perguntas de quiz que o usuário já respondeu, com o assunto, o resultado e o que faltou, e o placar por assunto (os mais fracos primeiro). Sem `all`, lista só as erradas ou parciais. `query` filtra por assunto.",
+    description: "Perguntas de quiz que o usuário já respondeu, agrupadas por quiz (um por aula, do mais novo para o mais antigo: o primeiro é o \"último quiz\"), com o placar de cada um, e o placar geral por assunto (os mais fracos primeiro). Sem `all`, lista só as erradas ou parciais; os placares contam todas. Ao relatar, diga de qual aula é cada pergunta. `query` filtra por assunto.",
     input_schema: { type: "object", properties: { query: { type: "string", description: "Assunto, opcional" }, all: { type: "boolean", description: "Incluir as que ele acertou" } } },
   },
   read_lesson: {
@@ -113,14 +136,9 @@ export function lessonHandlers({ lessons, pages }: { lessons: PgLessonStore; pag
     async list_questions(input) {
       const query = typeof input.query === "string" ? input.query.trim().slice(0, 200) : "";
       const found = await lessons.questions(query);
-      const shown = found.filter((q) => input.all === true || q.result !== "certo");
       return JSON.stringify({
         assuntos: fit(byTopic(found), TOPICS_BUDGET),
-        total: shown.length,
-        perguntas: fit(
-          shown.map((q) => ({ assunto: q.topic, pergunta: clip(q.question, 200), resultado: q.result, faltou: clip(q.feedback, 200), curso: q.course, aula: clip(q.lesson, 100), pageId: q.pageId, ref: q.ref, data: q.takenAt.slice(0, 10) })),
-          QUESTIONS_BUDGET,
-        ),
+        quizzes: fit(byQuiz(found, input.all !== true), QUESTIONS_BUDGET),
       });
     },
     async read_lesson(input) {

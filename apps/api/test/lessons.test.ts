@@ -239,8 +239,7 @@ describe("Tutor e as aulas", () => {
     await app.call("POST", "/chat/send", { cookies, body: { agent: "tutor", text: "o que errei?" } });
     expect(result(1)).toMatchObject({
       assuntos: [{ assunto: "partição por chave", errado: 1 }, { assunto: "acks", certo: 1 }],
-      total: 1,
-      perguntas: [{ assunto: "partição por chave", resultado: "errado", faltou: "Pela chave.", aula: "Producer" }],
+      quizzes: [{ aula: "Producer", placar: { perguntas: 2, certas: 1, parciais: 0, erradas: 1 }, perguntas: [{ assunto: "partição por chave", resultado: "errado", faltou: "Pela chave." }] }],
     });
 
     sent = [];

@@ -34,6 +34,7 @@ export interface QuizAttempt {
 
 /** Uma pergunta de quiz já respondida, com a aula de onde veio. */
 export interface AskedQuestion extends QuizQuestion {
+  quizId: string;
   pageId: string;
   course: string;
   ref: string;
@@ -175,13 +176,14 @@ export class PgLessonStore {
 
   /** Perguntas de quiz já respondidas, das mais novas para as mais antigas. */
   async questions(query = ""): Promise<AskedQuestion[]> {
-    const select = `select q.topic, q.question, q.result, q.feedback, z.page_id, z.ref, z.taken_at, p.title as course, l.title as lesson
+    const select = `select z.id as quiz_id, q.topic, q.question, q.result, q.feedback, z.page_id, z.ref, z.taken_at, p.title as course, l.title as lesson
         from lesson_questions q
         join lesson_quizzes z on z.id = q.quiz_id
         join lessons l on l.page_id = z.page_id and l.ref = z.ref
         join pages p on p.id = z.page_id and p.deleted_at is null`;
     const order = `order by z.id desc, q.position limit ${MAX_QUESTIONS}`;
     const toQuestion = (r: Record<string, unknown>): AskedQuestion => ({
+      quizId: String(r.quiz_id),
       topic: r.topic as string,
       question: r.question as string,
       result: r.result as QuizQuestion["result"],
