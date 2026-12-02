@@ -7,7 +7,7 @@ import type { ModelFn, ModelMessage, TextBlock, ToolSpec, ToolUseBlock } from ".
  */
 
 export const MAX_TURNS = 14;
-export const MAX_ANSWER = 2000;
+export const MAX_ANSWER = 4000;
 const MAX_CONTENT = 40_000;
 const MAX_SUMMARY = 600;
 const MAX_QUESTIONS = 6;
@@ -33,7 +33,12 @@ export interface QuizStep {
   done: { passed: boolean; summary: string } | null;
   /** As perguntas feitas, uma a uma, quando o quiz acabou. */
   questions: QuizQuestion[];
+  /** A pergunta desta fala se responde escrevendo código. */
+  code: boolean;
 }
+
+/** O modelo põe isto na fala quando a resposta esperada é código; sai do texto antes de mostrar. */
+const CODE_MARK = /[ \t]*\[c[óo]digo\][ \t]*\n?/gi;
 
 const FINISH: ToolSpec = {
   name: "finish_quiz",
@@ -69,6 +74,8 @@ const SYSTEM = [
   "Regras:",
   "- Faça de 2 a 3 perguntas no total, uma por mensagem, curtas e concretas. Mire nas ideias centrais da aula (o porquê, quando usar, o que acontece se não usar), não em detalhes decorados como nomes de arquivos ou falas do instrutor.",
   "- Aula de apresentação ou só de contexto (sem conteúdo técnico): 1 pergunta leve basta.",
+  "- Se a aula tem código ou é um desafio (pede para programar ou escrever um algoritmo), uma das perguntas, de preferência a última, pede para ele ESCREVER um trecho curto (até umas 15 linhas), na linguagem da aula: completar, corrigir ou resolver algo parecido com o que foi mostrado, sem exigir decorar nomes de biblioteca. Num desafio, peça a solução do próprio desafio ou de uma parte dele. Escreva [codigo] sozinho numa linha na mensagem que faz essa pergunta. Aula sem nada de programação não leva pergunta de código.",
+  "- Código que você mostrar vai em bloco cercado por ```. Resposta em código você avalia lendo (nada é executado): julgue a lógica e o conceito, aceite deslize de sintaxe e aponte-o em uma linha. Em `question`, no finish_quiz, descreva o que foi pedido em até 300 caracteres, sem o bloco de código.",
   "- Depois de cada resposta, avalie em até 3 linhas: comece com ✅ (certo), 🟡 (parcial) ou ❌ (errado), diga o que faltou e dê a resposta certa em uma frase. Então faça a próxima pergunta na mesma mensagem.",
   "- Se ele disser que não sabe, dê uma dica antes de explicar.",
   "- Depois de avaliar a última resposta, chame finish_quiz. Seu texto final avalia essa resposta e fecha em uma frase, sem fazer nova pergunta.",
@@ -86,7 +93,8 @@ export function validHistory(raw: unknown): QuizTurn[] {
     const r = t as Record<string, unknown>;
     const role = i % 2 === 0 ? "assistant" : "user";
     if (typeof r !== "object" || r === null || r.role !== role || typeof r.text !== "string") throw new InvalidHistory();
-    const text = r.text.trim();
+    // Na resposta do usuário o recuo da primeira linha fica: pode ser código.
+    const text = role === "user" ? r.text.replace(/^(\s*\n)+/, "").trimEnd() : r.text.trim();
     if (!text || text.length > (role === "user" ? MAX_ANSWER : 8000)) throw new InvalidHistory();
     turns.push({ role, text });
   }
@@ -123,15 +131,15 @@ export async function quizStep(model: ModelFn, input: { course: string; title: s
   const answers = input.history.filter((t) => t.role === "user").length;
   const system = answers >= 3 ? `${SYSTEM}\n\nO usuário já respondeu ${answers} perguntas: avalie a última e chame finish_quiz agora.` : SYSTEM;
   const response = await model({ system, messages, tools: [FINISH], maxTokens: 2000 });
-  const text = response.content
+  const said = response.content
     .filter((b): b is TextBlock => b.type === "text")
     .map((b) => b.text)
-    .join("")
-    .trim();
+    .join("");
+  const text = said.replace(CODE_MARK, "").trim();
   const call = response.content.find((b): b is ToolUseBlock => b.type === "tool_use" && b.name === FINISH.name);
   // Sem nenhuma resposta ainda, não há o que encerrar: vale só a pergunta.
-  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null, questions: [] };
+  if (!call || answers === 0) return { reply: text || "Não consegui formular a pergunta. Tente de novo.", done: null, questions: [], code: text !== "" && said.search(CODE_MARK) >= 0 };
   const summary = typeof call.input.summary === "string" ? call.input.summary.trim().slice(0, MAX_SUMMARY) : "";
   const passed = call.input.passed === true;
-  return { reply: text || summary, done: { passed, summary }, questions: parseQuestions(call.input.questions) };
+  return { reply: text || summary, done: { passed, summary }, questions: parseQuestions(call.input.questions), code: false };
 }

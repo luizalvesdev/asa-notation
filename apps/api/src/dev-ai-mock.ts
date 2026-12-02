@@ -19,9 +19,9 @@ export const mockProvider: FetchLike = async (_url, init) => {
     return reply([{ type: "tool_use", id: "mock1", name: "save_cards", input: { cards } }], "tool_use");
   }
   if (tools.includes("finish_quiz")) {
-    // Quiz da aula: uma pergunta; a resposta com mais de 10 letras passa.
+    // Quiz da aula: uma pergunta, de código; a resposta com mais de 10 letras passa.
     const answers = body.messages.filter((m) => m.role === "user").length - 1;
-    if (answers === 0) return reply([{ type: "text", text: "Pergunta 1: com suas palavras, qual o problema que esta aula resolve?" }]);
+    if (answers === 0) return reply([{ type: "text", text: "[codigo]\nPergunta 1: complete o método para ele devolver a soma:\n```cs\nint Somar(int a, int b)\n{\n    // aqui\n}\n```" }]);
     const said = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? last.content.map((b: { text?: string }) => b.text ?? "").join("") : "";
     const ok = said.trim().length > 10;
     return reply(

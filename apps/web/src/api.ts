@@ -196,7 +196,7 @@ export interface QuizTurn {
 export const lessonsApi = {
   /** Um passo do quiz da aula: manda a conversa até aqui e recebe a fala seguinte (e o resultado, no fim). */
   quiz: (pageId: string, ref: string, messages: QuizTurn[]) =>
-    request<{ reply: string; done: { passed: boolean; summary: string } | null }>("POST", "/lessons/quiz", { pageId, ref, messages }),
+    request<{ reply: string; done: { passed: boolean; summary: string } | null; code?: boolean }>("POST", "/lessons/quiz", { pageId, ref, messages }),
 };
 
 export const aiApi = {

@@ -143,6 +143,18 @@ describe("POST /lessons/quiz", () => {
     expect(sent[1]!.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
   });
 
+  it("pergunta de código: avisa a tela, tira a marca e guarda o recuo da resposta", async () => {
+    const id = await setup();
+    replies.push(text("[código]\nEscreva o producer."));
+    const first = await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [] } });
+    expect(first.body).toEqual({ reply: "Escreva o producer.", done: null, code: true });
+
+    replies.push(finish("✅ Certo.", true, "ok"));
+    await app.call("POST", "/lessons/quiz", { cookies, body: { pageId: id, ref: "alura:2", messages: [{ role: "assistant", text: "Escreva o producer." }, { role: "user", text: "\n    producer.Send(msg);\n}\n\n" }] } });
+    expect(sent[1]!.messages[2]!.content).toEqual(expect.anything());
+    expect(JSON.stringify(sent[1]!.messages[2]!.content)).toContain('"    producer.Send(msg);\\n}"');
+  });
+
   it("não encerra antes de qualquer resposta", async () => {
     const id = await setup();
     replies.push(finish("Pergunta 1?", true, "x"));

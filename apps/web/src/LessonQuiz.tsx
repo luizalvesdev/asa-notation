@@ -27,10 +27,28 @@ export function setLessonChecked(editor: TiptapEditor, ref: string, checked: boo
   return true;
 }
 
-/** Texto da IA com **negrito** (o único Markdown que ela costuma usar aqui). */
-function withBold(text: string) {
-  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) => (/^\*\*[^*\n]+\*\*$/.test(part) ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
+const codeFont = { fontFamily: "var(--mono)", fontSize: "calc(12.5px * var(--fs, 1))" } as const;
+
+function Code({ text }: { text: string }) {
+  return <pre style={{ ...codeFont, margin: "6px 0", padding: "8px 10px", borderRadius: 8, background: "var(--surface)", border: "1px solid var(--border)", overflowX: "auto", whiteSpace: "pre", lineHeight: 1.55 }}>{text}</pre>;
 }
+
+/** O pouco de Markdown que aparece aqui: blocos de código cercados, `código` na linha e **negrito**. */
+function rich(text: string) {
+  return text.split(/```[\w#+-]*\n?([\s\S]*?)```/g).map((chunk, i) =>
+    i % 2 === 1 ? (
+      <Code key={i} text={chunk.replace(/\n$/, "")} />
+    ) : (
+      chunk.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, j) => {
+        if (/^\*\*[^*\n]+\*\*$/.test(part)) return <strong key={`${i}-${j}`}>{part.slice(2, -2)}</strong>;
+        if (/^`[^`\n]+`$/.test(part)) return <code key={`${i}-${j}`} style={codeFont}>{part.slice(1, -1)}</code>;
+        return part;
+      })
+    ),
+  );
+}
+
+const INDENT = "    ";
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -47,6 +65,10 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ passed: boolean; summary: string } | null>(null);
+  // Resposta em código: letra monoespaçada, Enter quebra a linha e Tab recua. A pergunta liga sozinha; o botão troca.
+  const [code, setCode] = useState(false);
+  // Respostas dadas em código, pela posição na conversa, para continuarem com a mesma letra.
+  const [coded, setCoded] = useState<ReadonlySet<number>>(new Set());
   const area = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // Resposta que chega depois de fechar (ou de abrir outra aula) não vale.
@@ -61,6 +83,7 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
       const res = await lessonsApi.quiz(pageId, target.ref, history);
       if (mine !== session.current) return;
       setTurns([...history, { role: "assistant", text: res.reply }]);
+      setCode(res.code === true);
       if (res.done) {
         setDone(res.done);
         if (res.done.passed) setLessonChecked(editor, target.ref, true);
@@ -86,6 +109,8 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
     setDone(null);
     setError(null);
     setBusy(false);
+    setCode(false);
+    setCoded(new Set());
     if (target) void step([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.ref]);
@@ -109,8 +134,9 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
   }, [target, onClose]);
 
   const answer = () => {
-    const text = input.trim();
+    const text = input.replace(/^(\s*\n)+/, "").trimEnd();
     if (!text || busy || done) return;
+    if (code) setCoded((prev) => new Set(prev).add(turns.length));
     setInput("");
     void step([...turns, { role: "user", text }]);
   };
@@ -124,7 +150,27 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
     session.current++;
     setTurns([]);
     setDone(null);
+    setCode(false);
+    setCoded(new Set());
     void step([]);
+  };
+
+  const onAnswerKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (code ? e.ctrlKey || e.metaKey : !e.shiftKey)) {
+      e.preventDefault();
+      answer();
+      return;
+    }
+    if (!code) return;
+    const field = e.currentTarget;
+    const { selectionStart: from, selectionEnd: to, value } = field;
+    // Enter repete o recuo da linha; Tab recua (Shift+Tab continua saindo do campo).
+    const insert =
+      e.key === "Tab" && !e.shiftKey ? INDENT : e.key === "Enter" ? `\n${/^[ \t]*/.exec(value.slice(value.lastIndexOf("\n", from - 1) + 1, from))![0]}` : null;
+    if (insert === null) return;
+    e.preventDefault();
+    field.setRangeText(insert, from, to, "end");
+    setInput(field.value);
   };
 
   const small = { fontSize: "calc(13px * var(--fs, 1))", color: "var(--text-2)" } as const;
@@ -132,8 +178,9 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
   return (
     <Presence show={target !== null}>
       {target && (
-        <div className="checkin-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-          <div className="checkin-box" role="dialog" aria-modal="true" aria-labelledby="quiz-title" style={{ maxWidth: 560, width: "100%", padding: "20px 22px 18px", display: "flex", flexDirection: "column", gap: 12, maxHeight: "min(680px, calc(100vh - 48px))" }}>
+        // Clique fora não joga fora uma resposta começada.
+        <div className="checkin-scrim" onMouseDown={(e) => e.target === e.currentTarget && !input.trim() && onClose()}>
+          <div className="checkin-box" role="dialog" aria-modal="true" aria-labelledby="quiz-title" style={{ maxWidth: code || coded.size > 0 ? 720 : 560, width: "100%", padding: "20px 22px 18px", display: "flex", flexDirection: "column", gap: 12, maxHeight: "min(680px, calc(100vh - 48px))" }}>
             <div>
               <h2 id="quiz-title" style={{ fontSize: "calc(18px * var(--fs, 1))", margin: 0 }}>Antes de marcar como feita</h2>
               <span style={{ ...small, overflowWrap: "anywhere" }}>{target.title} · umas perguntas rápidas sobre a aula</span>
@@ -145,6 +192,8 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
                   style={{
                     alignSelf: t.role === "user" ? "flex-end" : "flex-start",
                     maxWidth: "88%",
+                    minWidth: 0,
+                    flexShrink: 0,
                     whiteSpace: "pre-wrap",
                     overflowWrap: "anywhere",
                     lineHeight: 1.5,
@@ -154,7 +203,7 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
                     border: "1px solid var(--border)",
                   }}
                 >
-                  {t.role === "assistant" ? withBold(t.text) : t.text}
+                  {t.role === "assistant" ? rich(t.text) : coded.has(i) ? <Code text={t.text} /> : t.text}
                 </div>
               ))}
               {busy && <span style={small}>{turns.length === 0 ? "Lendo a aula…" : "Avaliando…"}</span>}
@@ -167,23 +216,27 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
               )}
             </div>
             {!done && (
+              <button className="btn btn-fan btn-sm" type="button" aria-pressed={code} onClick={() => { setCode(!code); area.current?.focus(); }} style={{ alignSelf: "flex-end", flexShrink: 0, marginBottom: -6, fontFamily: "var(--mono)" }} title={code ? "Voltar a responder em texto" : "Responder com código"}>
+                {code ? "texto" : "</> código"}
+              </button>
+            )}
+            {!done && (
               <textarea
                 ref={area}
                 className="add-task-input"
-                rows={3}
-                maxLength={2000}
+                rows={code ? 9 : 3}
+                maxLength={4000}
                 value={input}
                 disabled={busy || turns.length === 0}
-                placeholder="Sua resposta… (vale dizer “não sei”)"
+                placeholder={code ? "Escreva seu código… (vale dizer “não sei”)" : "Sua resposta… (vale dizer “não sei”)"}
+                spellCheck={!code}
+                autoCapitalize={code ? "off" : "sentences"}
+                autoCorrect={code ? "off" : "on"}
+                wrap={code ? "off" : "soft"}
                 aria-label="Sua resposta"
                 onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    answer();
-                  }
-                }}
-                style={{ resize: "vertical", height: "auto", padding: "10px 12px", lineHeight: 1.5 }}
+                onKeyDown={onAnswerKey}
+                style={{ resize: "vertical", height: "auto", flexShrink: 0, padding: "10px 12px", lineHeight: 1.5, ...(code ? { ...codeFont, tabSize: 4 } : {}) }}
               />
             )}
             <div className="row" style={{ gap: 8 }}>
@@ -203,7 +256,7 @@ export function LessonQuiz({ editor, pageId, target, onClose }: { editor: Tiptap
               </button>
               {!done && (
                 <button className="btn btn-pri" type="button" onClick={answer} disabled={busy || !input.trim()}>
-                  Responder <span className="kbd">↵</span>
+                  Responder <span className="kbd">{code ? "ctrl ↵" : "↵"}</span>
                 </button>
               )}
             </div>
